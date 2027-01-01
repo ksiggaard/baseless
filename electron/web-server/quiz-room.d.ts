@@ -1,5 +1,5 @@
 import type { ParsedQuiz } from "../renderer/quiz-model.js";
-export interface QuizRoomOptions { quiz: ParsedQuiz; code?: string; hostToken?: string; passcode?: string; now?: () => number; random?: () => number }
+export interface QuizRoomOptions { quiz: ParsedQuiz; code?: string; hostToken?: string; passcode?: string; now?: () => number; random?: () => number; introMs?: number }
 export interface QuizRoom {
   addPlayer(id: string, name: string, color?: string, emoji?: string): any;
   removePlayer(id: string): boolean;
@@ -30,4 +30,6 @@ export interface QuizRoom {
 export const PLAYER_COLORS: string[];
 export const DEFAULT_PLAYER_COLOR: string;
 export const DEFAULT_PLAYER_EMOJI: string;
+export const INTRO_MIN_MS: number;
+export const INTRO_DEFAULT_MS: number;
 export function createQuizRoom(opts: QuizRoomOptions): QuizRoom;

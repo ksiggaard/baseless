@@ -569,6 +569,7 @@ const quizPagesFeature = createQuizPagesFeature({
   savePageProperties: (...args) => propertyEditorsFeature.savePageProperties(...args),
   openMediaLibraryPicker,
   openBulkIconPicker: (...args) => iconPickerFeature.openBulkIconPicker(...args),
+  openEmojiPicker: (...args) => iconPickerFeature.openEmojiPicker(...args),
 });
 const { activeQuizIndexForPage, scheduleQuizPreviewUpdate, updateQuizPreview, renderQuizPreviewPanel, renderQuizLockedView, openQuizPlayer, closeQuizPlayer } = quizPagesFeature;
 const viewCoverChromeFeature = createViewCoverChromeFeature({

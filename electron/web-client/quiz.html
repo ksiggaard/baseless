@@ -22,14 +22,26 @@
           </div>
           <div class="quiz-field">
             <span class="quiz-field-label">Choose an emoji</span>
-            <input id="quiz-emoji-search" class="quiz-emoji-search" type="search" placeholder="Search all emoji… (e.g. rocket, smile)" autocomplete="off" aria-label="Search emoji" />
-            <div id="quiz-emoji" class="quiz-choice-row quiz-emoji-grid" role="radiogroup" aria-label="Player emoji"></div>
+            <button id="quiz-emoji-btn" class="quiz-emoji-btn" type="button" aria-haspopup="dialog" aria-controls="quiz-emoji-picker" aria-expanded="false">
+              <span id="quiz-emoji-current" class="quiz-emoji-current" aria-hidden="true">🙂</span>
+              <span class="quiz-emoji-btn-label">Pick your emoji</span>
+              <span class="quiz-emoji-btn-hint">Tap to choose from all emoji</span>
+            </button>
           </div>
-          <label id="quiz-password-row" hidden><span id="quiz-password-label">Sharing password</span> <input id="quiz-password" name="password" type="password" autocomplete="current-password" /></label>
           <button type="submit" class="quiz-primary">Join quiz</button>
           <p id="quiz-join-error" class="quiz-error" role="alert"></p>
         </form>
       </section>
+      <div id="quiz-emoji-picker" class="quiz-emoji-picker" role="dialog" aria-modal="true" aria-label="Choose your emoji" hidden>
+        <div class="quiz-emoji-picker-card">
+          <div class="quiz-emoji-picker-head">
+            <span class="quiz-emoji-picker-title">Choose your emoji</span>
+            <button id="quiz-emoji-close" class="quiz-ghost" type="button">Done</button>
+          </div>
+          <input id="quiz-emoji-search" class="quiz-emoji-search" type="search" placeholder="Search all emoji… (e.g. rocket, smile)" autocomplete="off" aria-label="Search emoji" />
+          <div id="quiz-emoji" class="quiz-choice-row quiz-emoji-grid" role="radiogroup" aria-label="Player emoji"></div>
+        </div>
+      </div>
       <section id="quiz-play" hidden>
         <header class="quiz-topbar">
           <div class="quiz-top-title"><strong id="quiz-top-title">Baseless quiz</strong><span id="quiz-progress" class="quiz-badge"></span></div>
@@ -39,6 +51,7 @@
           </div>
         </header>
         <div id="quiz-banner" class="quiz-banner" hidden></div>
+        <div id="quiz-intro" class="quiz-intro" aria-live="polite" hidden></div>
         <div id="quiz-stage" class="quiz-stage" aria-live="polite"></div>
         <footer id="quiz-status" class="quiz-status"></footer>
         <div id="quiz-auto-progress" class="quiz-auto-progress" hidden><div class="quiz-auto-progress-fill"></div></div>

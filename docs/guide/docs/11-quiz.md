@@ -185,8 +185,8 @@ Easy questions to get going.
   icons (emoji, Tabler icon or image); **Background image** chooses from the
   Media library with a **Darken background** slider. The image and dim apply
   only to the round title card on the host and phones.
-- The **Quiz options** section in the preview (sound, speed bonus,
-  auto-advance, default timer, delay, scoring, background) is collapsible; the
+- The **Quiz options** section in the preview (sound, question intro animation,
+  speed bonus, auto-advance, default timer, delay, scoring, background) is collapsible; the
   collapsed summary shows a quick overview. **Test from here** starts
   single-player play at the focused question (or the first question after the
   focused round separator) without replaying the earlier questions.
@@ -272,6 +272,15 @@ Use the quiz preview panel on the right of the editor:
 
 - **Sound effects** toggles the bundled short effects (start, submit, correct,
   wrong, time up, results).
+- **Question intro animation** (page property `quiz_intro_animate`, on by
+  default) plays a transition card in the middle of the host screen and on
+  phones when a question opens, announcing what type of question is coming:
+  **Single answer**, **Multiple answers** or **Closest number**. The card pops
+  in, holds and animates out for about 2.2 seconds; while it plays the answer
+  options are withheld and the question timer has not started yet — the
+  timer (and any answer delay/video wait) only begins once the card is done, so
+  a full timer runs after it. Set `quiz_intro_animate: false` (or toggle it
+  off) to go straight to the question.
 - **Speed bonus** scales earned points by remaining time (on by default).
 - **Auto-advance** moves to the next question after results (on by default).
 - **Default timer** sets the page default in seconds; `0` means no timer.
@@ -317,14 +326,21 @@ of the built-in colour themes like slides.
 
 On the join screen players pick a colour and an emoji: a short curated list is
 shown first and the search field filters every emoji (same keyword data as the
-desktop page-icon picker). Round separators choose their icon from the same
-emoji/icon picker used for page icons.
+desktop page-icon picker). The host lobby also has a **Join as a player** button
+that opens the same page icon emoji picker (every emoji with keyword search) so
+the presenter can play along from the big screen with a name and emoji. Round
+separators choose their icon from the same emoji/icon picker used for page icons.
 
 ## Hosting from the desktop
 
 Click **Present** in the quiz preview panel. Present automatically turns on
 LAN sharing for the quiz and creates a fresh quiz room, then the fullscreen
-host presentation shows a **QR code**, a join URL and a **passcode**.
+host lobby shows the quiz **name in big**, the join **URL and passcode**, the
+players already in, and the **QR code** in a right-hand column.
+When a question opens, an intro transition card appears in the middle of the
+screen (and on phones) announcing **Single answer**, **Multiple answers** or
+**Closest number**. It animates in and out over ~2.2 seconds; the options and
+the question timer only start once it is done.
 Use **Single player** (in the quiz preview or locked quiz view) to run the quiz
 locally without LAN sharing or phones: answer options are clickable (or press
 their letter keys **A–H**), **Enter** submits the selected answer, the timer
@@ -337,14 +353,18 @@ The host question screen shows who has answered and how many players remain;
 when every joined player has answered the question advances to results
 automatically. Phones show only the answer buttons and expectation for the
 open question — the question prompt and media stay on the host screen. After
-each question the results screen is a dedicated **scoreboard-only** screen (the
-question and answer options are hidden): points count up for each player, rows
-reorder into leader order, and players in the lead wear a crown above their
-larger emoji. When auto-advance is enabled, a countdown progress bar runs along
-the bottom of the screen until the next question opens. The final screen
-congratulates the winner (or tied winners) with a confetti effect. The host can
-start, reveal/lock early, advance or finish at any time; Space/Right/Enter
-advance and Escape closes.
+each question the results screen shows a **question summary** next to the
+scoreboard: the correct answer, how many picked each option (a bar and count
+per answer) and which players (colour dot + emoji + name) chose each one.
+Closest-number questions show the target and everyone's guess with the
+distance. The scoreboard counts up points for each player, rows reorder into
+leader order, and players in the lead wear a crown above their larger emoji.
+When auto-advance is enabled, a countdown progress bar runs along the bottom
+of the screen until the next question opens. The final screen celebrates the
+top three like a sports podium — third place, then second, then the winner
+with confetti — and then shows the rest of the players and their points. The
+host can start, reveal/lock early, advance or finish at any time;
+Space/Right/Enter advance and Escape closes.
 
 ## Playing on phones over LAN
 
@@ -355,18 +375,23 @@ advance and Escape closes.
    Then scan the QR code with the phone camera (the QR embeds the passcode) or
    type the shown URL and passcode into the browser.
 2. The join screen shows the **name of the quiz** clearly at the top. Players
-   enter their name, pick a player colour and choose an emoji from the larger
-   scrollable emoji grid, then join the lobby.
+   enter their name, pick a player colour and tap the single **emoji button**
+   to open the emoji picker (search + the full scrollable emoji grid), then
+   join the lobby.
 3. **Room passcode** is the six-character code shown on the host screen/QR (when
-   joining from the QR link it is embedded and the field is hidden). A
-   **sharing password** is only shown if a LAN sharing password was configured
-   in Workspace settings; it is separate from the room passcode.
+   joining from the QR link it is embedded and the field is hidden). The room
+   passcode is the only secret a quiz asks for — even when a LAN sharing
+   password is configured in Workspace settings, joining a quiz never asks for
+   the workspace sharing password (that password only gates shared workspace
+   pages and languages).
 4. The host starts the quiz; phones update automatically through live server
    events. The question prompt and media are shown on the host screen; phones
    show the answer cards only (with clear one-answer / multiple-answer
-   guidance), the countdown, a scoreboard-only results screen with crowns for
-   leaders and larger emojis, the auto-advance progress bar, their score and the
-   final congratulation screen with confetti.
+   guidance), the countdown, a results screen with the question summary (the
+   correct answer, the answer distribution and who chose what) and the
+   scoreboard with crowns for leaders and larger emojis, the auto-advance
+   progress bar, their score and the final podium celebration (third, second,
+   winner one by one, then the rest) with confetti.
 
 Quiz room state — players, answers, timers, scores and live connections — lives
 only in memory for that game. It is cleared when the host finishes/stops,

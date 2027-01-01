@@ -9,6 +9,7 @@ export interface QuizPageSettings {
   autoAdvanceSeconds: number;
   scoring: "partial" | "all_or_nothing";
   sounds: boolean;
+  intro: boolean;
   shuffleQuestions: boolean;
   shuffleAnswers: boolean;
   theme: string;
@@ -94,6 +95,7 @@ export function enrichQuizMedia(quiz: ParsedQuiz, loadTable: (tableId: string) =
 export function parseQuizPage(pageData?: any): ParsedQuiz;
 export function checkQuizPage(pageData?: any): QuizCheckResult;
 export function quizAnswerExpectation(question?: any): { kind: "single" | "multiple" | "none" | "number"; badge: string; instruction: string };
+export function quizIntroMeta(question?: any): { kind: "single" | "multiple" | "none" | "number"; icon: string; title: string; hint: string };
 export function formatGuessNumber(value: any, opts?: { thousands?: boolean; decimals?: number | null; unit?: string }): string;
 export function numberSliderRange(question?: any): { min: number; max: number; step: number };
 export function scoreNumberGuesses(question: QuizQuestion, guesses: Array<{ id: string; name?: string; value: number }>, pageSettings?: Partial<QuizPageSettings>, remainingRatio?: number, perGuess?: (id: string) => { at?: number; startedAt?: number; deadlineAt?: number } | null): { target: number | null; winnerIds: string[]; results: Array<{ id: string; name: string; value: number; distance: number | null; winner: boolean; points: number; correct: boolean; matched: number }> };

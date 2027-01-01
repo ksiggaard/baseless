@@ -1,6 +1,6 @@
 # ADR-0137: Quiz presentation clarity, scoreboard-only results and celebration
 
-- **Status:** accepted
+- **Status:** accepted (the scoreboard-only results screen is superseded by ADR-0150, which adds the question summary beside the scoreboard)
 - **Date:** 2026-12-30
 - **Deciders:** Kasper (project owner)
 - **Extends:** ADR-0135 (quiz page type and live LAN play), ADR-0136 (AI quiz authoring)

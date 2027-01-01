@@ -204,8 +204,11 @@ export function createIconPickerFeature(ctx: IconPickerContext) {
     if (!iconPicker) return;
     const { kind, id, x, y } = iconPicker;
     const bulkPick = typeof iconPicker.onPick === "function";
+    // Emoji-only consumer (e.g. quiz player join): no tabs, no image/colour, and
+    // the callback receives the bare emoji. `openEmojiPicker` sets this mode.
+    const emojiOnly = iconPicker.mode === "emoji";
     const allowEmojis = contentSettings().allow_emojis;
-    const allowIconImages = contentSettings().allow_icon_images && iconPicker.allowImage !== false;
+    const allowIconImages = !emojiOnly && contentSettings().allow_icon_images && iconPicker.allowImage !== false;
     const allowIconColors = contentSettings().allow_icon_colors;
     const commitIcon = async (payload: any) => {
       if (bulkPick) {
@@ -218,8 +221,8 @@ export function createIconPickerFeature(ctx: IconPickerContext) {
       }
       await applyIcon(kind, id, payload);
     };
-    let tab = iconPicker.tab || (allowEmojis ? "emoji" : "material");
-    if (tab === "emoji" && !allowEmojis) tab = "material";
+    let tab = emojiOnly ? "emoji" : iconPicker.tab || (allowEmojis ? "emoji" : "material");
+    if (tab === "emoji" && !allowEmojis && !emojiOnly) tab = "material";
     if (tab === "image" && !allowIconImages) tab = "material";
     iconPicker.tab = tab;
 
@@ -227,7 +230,7 @@ export function createIconPickerFeature(ctx: IconPickerContext) {
 
     const tabBtn = (key: any, label: any) =>
       el("button", { class: `icon-tab${tab === key ? " active" : ""}`, onmousedown: (e: any) => { e.preventDefault(); iconPicker.tab = key; iconPicker.pending = null; renderIconPicker(); } }, label);
-    const tabs = el("div", { class: "icon-tabs" },
+    const tabs = emojiOnly ? null : el("div", { class: "icon-tabs" },
       ...(allowEmojis ? [tabBtn("emoji", "Emoji")] : []),
       tabBtn("material", "Icons"),
       ...(allowIconImages ? [tabBtn("image", "Image")] : []),
@@ -242,6 +245,12 @@ export function createIconPickerFeature(ctx: IconPickerContext) {
     const grid = el("div", { class: "icon-grid" });
 
     const pick = (value: any) => {
+      if (emojiOnly) {
+        const cb = iconPicker?.onPick;
+        closeIconPicker();
+        if (typeof cb === "function") cb(String(value));
+        return;
+      }
       // Emoji are always full-colour: apply straight away, no colour step.
       // Monochrome icons still ask for a colour, unless the workspace
       // disallows coloured icons (then they use the theme default).
@@ -375,15 +384,25 @@ export function createIconPickerFeature(ctx: IconPickerContext) {
 
     const removeBtn = el("button", { class: "small-btn icon-remove", title: "Clear this icon", onmousedown: (ev: any) => { ev.preventDefault(); commitIcon({ icon: null }); } }, "Clear icon");
 
-    pop.append(
-      el("div", { class: "icon-head" }, "Icon"),
-      tabs,
-      tab === "image" ? imageTab : colorRow() || "",
-      ...(tab === "image" ? [imageHint] : [search, grid]),
-      el("div", { class: "icon-foot" }, fileInput, removeBtn),
-    );
-    document.body.append(pop);
-    if (tab !== "image") fill(iconPicker.query || "");
+    if (emojiOnly) {
+      pop.append(
+        el("div", { class: "icon-head" }, iconPicker.title || "Choose an emoji"),
+        search,
+        grid,
+      );
+      document.body.append(pop);
+      fill(iconPicker.query || "");
+    } else {
+      pop.append(
+        el("div", { class: "icon-head" }, "Icon"),
+        tabs,
+        tab === "image" ? imageTab : colorRow() || "",
+        ...(tab === "image" ? [imageHint] : [search, grid]),
+        el("div", { class: "icon-foot" }, fileInput, removeBtn),
+      );
+      document.body.append(pop);
+      if (tab !== "image") fill(iconPicker.query || "");
+    }
     // Keep the popover inside the viewport.
     requestAnimationFrame(() => {
       const r = pop.getBoundingClientRect();
@@ -416,6 +435,24 @@ export function createIconPickerFeature(ctx: IconPickerContext) {
     renderIconPicker();
   }
 
+  /** Emoji-only picker using the same ALL_EMOJIS grid and keyword search as the
+   *  page-icon picker. `anchor` is an element (or a function returning a rect);
+   *  `onPick(emoji)` gets the bare emoji. Used by the quiz join flow so hosts
+   *  and players pick from the same emoji set. */
+  function openEmojiPicker(anchor: any, onPick: (emoji: string) => void, opts: any = {}) {
+    const r = typeof anchor === "function" ? anchor() : anchor.getBoundingClientRect();
+    const width = 340;
+    const height = 340;
+    const placeAbove = opts.placement === "above" || (opts.placement === "auto" && r.bottom + 6 + height > window.innerHeight - 8);
+    const x = Math.max(8, Math.min(window.innerWidth - width - 8, Math.round(r.left + r.width / 2 - width / 2)));
+    const y = placeAbove ? Math.max(8, Math.round(r.top - 6 - height)) : Math.round(r.bottom + 6);
+    iconPicker = {
+      kind: "emoji", id: "", mode: "emoji", title: opts.title || "Choose an emoji",
+      x, y, tab: "emoji", query: "", color: null, pending: null, onPick, allowImage: false,
+    };
+    renderIconPicker();
+  }
+
   // ---- Cross-block text selection (mouse drag across block editables) ----
   // Each block is its own contenteditable, so the browser's native drag stops at
   // the block boundary. We place the caret ourselves from the pointer and drive
@@ -423,6 +460,6 @@ export function createIconPickerFeature(ctx: IconPickerContext) {
   return {
     attachmentUrl, renderIconEl, closeIconPicker, applyIcon, fileToBase64, uploadIconFile,
     loadRecentIcons, rememberIcon, recentIconsRow, renderIconPicker, openIconPicker,
-    openBulkIconPicker, getIconPicker: () => iconPicker,
+    openBulkIconPicker, openEmojiPicker, getIconPicker: () => iconPicker,
   };
 }

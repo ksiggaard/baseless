@@ -13,7 +13,7 @@ import {
   securityHeaders, checkHost, checkOrigin, JoinRateLimiter, SessionStore, ShareRegistry, EventHub,
   appendAudit, sanitizePage, sanitizeTable, parseCookies, clientFiles, newToken,
 } from "./core.js";
-import { createQuizRoom } from "./quiz-room.js";
+import { createQuizRoom, INTRO_DEFAULT_MS } from "./quiz-room.js";
 import { parseQuizPage, enrichQuizMedia, QUIZ_PAGE_TYPE } from "../renderer/quiz-model.js";
 import { resolveSlideshowTheme } from "../renderer/themes.js";
 import { parseRangeHeader } from "../asset-response.js";
@@ -379,7 +379,9 @@ export function createWebShareServer({ core, getRoot, configFile, onChange = () 
       const name = String(body.name || "").trim().slice(0, 64);
       if (!share) { limiter.fail(ip); return json(res, 404, { ok: false, error: "Share link not found or expired" }); }
       if (!name) { limiter.fail(ip); return json(res, 400, { ok: false, error: "Name is required" }); }
-      if (config.passwordHash && !verifyPassword(body.password, config)) {
+      // Quiz rooms are gated by their own per-room join passcode; the workspace
+      // sharing password is a workspace-page gate and must not be asked again.
+      if (share.kind !== "quiz" && config.passwordHash && !verifyPassword(body.password, config)) {
         limiter.fail(ip);
         if (share.kind !== "quiz") appendAudit(root(), { type: "join", ok: false, actor: name, reason: "bad-password" });
         return json(res, 401, { ok: false, error: "Incorrect password" });
@@ -397,7 +399,7 @@ export function createWebShareServer({ core, getRoot, configFile, onChange = () 
       if (share.kind === "quiz") {
         const qdata = quizShareData(share, session, { color: body.color, emoji: body.emoji });
         if (!qdata) return json(res, 404, { ok: false, error: "Quiz room not found or expired" });
-        return json(res, 200, { ok: true, csrf: session.csrf, actor: name, passwordSet: !!config.passwordHash, ...qdata, serverNow: Date.now() }, { "set-cookie": sessionCookie(session.id) });
+        return json(res, 200, { ok: true, csrf: session.csrf, actor: name, ...qdata, serverNow: Date.now() }, { "set-cookie": sessionCookie(session.id) });
       }
       appendAudit(root(), { type: "join", ok: true, actor: name, session: session.id, share: { kind: share.kind, targetId: share.targetId } });
       const data = await shareData(share);
@@ -409,7 +411,7 @@ export function createWebShareServer({ core, getRoot, configFile, onChange = () 
       if (ctx.share.kind === "quiz") {
         const qdata = quizShareData(ctx.share, ctx.session);
         if (!qdata) return json(res, 410, { ok: false, error: "share no longer available" });
-        return json(res, 200, { ok: true, csrf: ctx.session.csrf, actor: ctx.session.actor, passwordSet: !!config.passwordHash, ...qdata, serverNow: Date.now() });
+        return json(res, 200, { ok: true, csrf: ctx.session.csrf, actor: ctx.session.actor, ...qdata, serverNow: Date.now() });
       }
       const data = await shareData(ctx.share);
       return json(res, 200, { ok: true, csrf: ctx.session.csrf, actor: ctx.session.actor, passwordSet: !!config.passwordHash, ...data });
@@ -446,7 +448,7 @@ export function createWebShareServer({ core, getRoot, configFile, onChange = () 
       const share = shares.get(token);
       if (!share || share.kind !== "quiz" || !rooms.get(token)) return json(res, 404, { ok: false, error: "Quiz room not found or expired" });
       const room = rooms.get(token);
-      return json(res, 200, { ok: true, title: share.title || "Baseless quiz", backgroundImage: room?.settings?.backgroundImage || "", passwordSet: !!config.passwordHash, passcodeRequired: true });
+      return json(res, 200, { ok: true, title: share.title || "Baseless quiz", backgroundImage: room?.settings?.backgroundImage || "", passcodeRequired: true });
     }
     if (p === "/api/quiz/media" && req.method === "GET") {
       const ctx = shareForReq(req);
@@ -683,7 +685,7 @@ export function createWebShareServer({ core, getRoot, configFile, onChange = () 
         return res.result;
       });
       quiz.settings.themeVars = resolveSlideshowTheme(quiz.settings.theme).vars;
-      rooms.set(share.token, createQuizRoom({ quiz, code: share.token, hostToken: newToken(18), passcode: newJoinPasscode() }));
+      rooms.set(share.token, createQuizRoom({ quiz, code: share.token, hostToken: newToken(18), passcode: newJoinPasscode(), introMs: quiz.settings.intro === false ? 0 : INTRO_DEFAULT_MS }));
     }
     appendAudit(root(), { type: "share-add", kind, targetId, permission: kind === "quiz" ? "read" : permission });
     onChange(state());

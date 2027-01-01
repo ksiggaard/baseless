@@ -18,7 +18,7 @@ test("LAN quiz room shares markdown quiz, joins players, accepts answers, reveal
     title: "Trivia",
     private: false,
     locked: false,
-    properties: { page_type: "quiz", quiz_auto_advance: false, quiz_sounds: true, quiz_background: "assets/pic.png" },
+    properties: { page_type: "quiz", quiz_auto_advance: false, quiz_sounds: true, quiz_intro_animate: false, quiz_background: "assets/pic.png" },
     blocks: [
       h("Capital of France?"),
       { type: "image", text: "![Pic](assets/pic.png)" },
@@ -72,15 +72,14 @@ test("LAN quiz room shares markdown quiz, joins players, accepts answers, reveal
     assert.equal(sound.status, 200);
     assert.match(sound.headers.get("content-type") || "", /audio\/wav/);
 
-    const badJoin = await fetch(`${origin}/api/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: share.token, name: "Ada", password: "no", passcode }) });
-    assert.equal(badJoin.status, 401);
     const badPasscode = await fetch(`${origin}/api/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: share.token, name: "Ada", password: "pw", passcode: "WRONG1" }) });
     assert.equal(badPasscode.status, 401);
     const joinInfo: any = await (await fetch(`${origin}/api/quiz/join-info?token=${encodeURIComponent(share.token)}`)).json();
     assert.equal(joinInfo.ok, true);
-    assert.equal(joinInfo.passwordSet, true);
+    assert.equal("passwordSet" in joinInfo, false, "quiz join never asks for the workspace sharing password; the room passcode is the quiz secret");
     assert.equal(joinInfo.title, "Trivia", "join info carries the quiz title");
-    const join = await fetch(`${origin}/api/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: share.token, name: "Ada", password: "pw", passcode, color: "#4fb286", emoji: "🦊" }) });
+    // The room passcode is sufficient even when a workspace sharing password is configured.
+    const join = await fetch(`${origin}/api/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: share.token, name: "Ada", passcode, color: "#4fb286", emoji: "🦊" }) });
     assert.equal(join.status, 200);
     const joined: any = await join.json();
     const cookie = (join.headers.get("set-cookie") || "").split(";")[0]!;
@@ -115,7 +114,7 @@ test("LAN quiz room shares markdown quiz, joins players, accepts answers, reveal
     assert.equal(hostQ.question.options[0].correct, true);
 
     // A second player keeps the question open so duplicate/change cases can be checked.
-    const join2 = await fetch(`${origin}/api/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: share.token, name: "Grace", password: "pw", passcode, color: "#4f8cff", emoji: "🐼" }) });
+    const join2 = await fetch(`${origin}/api/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: share.token, name: "Grace", passcode, color: "#4f8cff", emoji: "🐼" }) });
     assert.equal(join2.status, 200);
 
     const rightId = stateQ.quiz.question.options.find((o: any) => o.text === "Paris").id;
@@ -170,7 +169,7 @@ test("LAN quiz server tick locks expired questions and auto-advances to finished
   const dir = mkdtempSync(join(tmpdir(), "baseless-quiz-tick-"));
   const quizPage = {
     id: "Q2", title: "Timer quiz", private: false, locked: false,
-    properties: { page_type: "quiz", quiz_auto_advance: true, quiz_auto_advance_seconds: 5, quiz_sounds: true },
+    properties: { page_type: "quiz", quiz_auto_advance: true, quiz_auto_advance_seconds: 5, quiz_sounds: true, quiz_intro_animate: false },
     blocks: [h("Q"), todo("Yes", true), todo("No", false), quizBlock({ timeLimit: 10, answerDelay: 0 })],
   };
   const core = {
@@ -187,7 +186,7 @@ test("LAN quiz server tick locks expired questions and auto-advances to finished
     const share: any = await server.addShare({ kind: "quiz", targetId: "Q2", permission: "read", title: "Timer quiz" });
     const noPassInfo: any = await (await fetch(`http://127.0.0.1:${port}/api/quiz/join-info?token=${encodeURIComponent(share.token)}`)).json();
     assert.equal(noPassInfo.ok, true);
-    assert.equal(noPassInfo.passwordSet, false, "no sharing password configured");
+    assert.equal("passwordSet" in noPassInfo, false, "join info never asks for the workspace sharing password");
     const hostPasscode = server.quizState(share.token, true).joinPasscode;
     const joinNoPass = await fetch(`http://127.0.0.1:${port}/api/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: share.token, name: "Nopass", passcode: hostPasscode }) });
     assert.equal(joinNoPass.status, 200, "joining without a sharing password succeeds when none is set");
@@ -211,7 +210,7 @@ test("LAN quiz server accepts number guesses through /api/quiz/answer and reveal
   const dir = mkdtempSync(join(tmpdir(), "baseless-quiz-num-"));
   const quizPage = {
     id: "Q3", title: "Year quiz", private: false, locked: false,
-    properties: { page_type: "quiz", quiz_auto_advance: false, quiz_speed_bonus: false, quiz_sounds: true },
+    properties: { page_type: "quiz", quiz_auto_advance: false, quiz_speed_bonus: false, quiz_sounds: true, quiz_intro_animate: false },
     blocks: [h("Which year?"), quizBlock({ type: "number", answer: 2007, step: 5, unit: "", timeLimit: 20, answerDelay: 0, points: 1000 })],
   };
   const core = {
@@ -257,6 +256,45 @@ test("LAN quiz server accepts number guesses through /api/quiz/answer and reveal
     // idempotent duplicate of the same guess after lock; different guess rejected.
     assert.equal((await post(ada, 2010)).status, 200);
     assert.equal((await post(ada, 1999)).status, 409);
+  } finally {
+    try { server.stop("cleanup"); } catch { /* ignore */ }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("LAN quiz room opens each question with the question-type intro before options and timer start", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "baseless-quiz-intro-"));
+  const quizPage = {
+    id: "Q4", title: "Intro quiz", private: false, locked: false,
+    properties: { page_type: "quiz", quiz_auto_advance: false, quiz_sounds: true },
+    blocks: [h("Which?"), todo("Yes", true), todo("No", false), quizBlock({ timeLimit: 20, answerDelay: 0 })],
+  };
+  const core = {
+    async request(cmd: string, args: any = {}) {
+      if (cmd === "workspace_info") return { allow_web: true, allow_web_writes: true };
+      if (cmd === "page" && args.id === "Q4") return JSON.parse(JSON.stringify(quizPage));
+      throw new Error(`denied command ${cmd}`);
+    },
+  };
+  const port = 49000 + Math.floor(Math.random() * 500);
+  const server = createWebShareServer({ core: core as any, getRoot: () => dir, configFile: join(dir, "web-server.json") });
+  try {
+    await server.start({ bindAddress: "127.0.0.1", port });
+    const share: any = await server.addShare({ kind: "quiz", targetId: "Q4", permission: "read", title: "Intro quiz" });
+    const hostBefore: any = server.quizState(share.token, true);
+    assert.equal(hostBefore.introUntil, null, "no intro while in the lobby");
+    server.quizCommand(share.token, "start");
+    const host: any = server.quizState(share.token, true);
+    assert.equal(host.question.kind, "single", "intro cue names the question type");
+    assert.ok(host.introUntil > Date.now() - 1000, "intro cue is scheduled");
+    assert.equal(host.optionsReady, false, "options are withheld during the intro");
+    assert.equal(host.deadlineAt, null, "the question timer waits for the intro");
+    // Once the intro finishes the options and timer start.
+    assert.equal(server.quizTick(share.token, host.introUntil), true);
+    const after: any = server.quizState(share.token, true);
+    assert.equal(after.introUntil, null);
+    assert.equal(after.optionsReady, true);
+    assert.ok(after.deadlineAt > after.introUntil, "timer starts only after the intro ended");
   } finally {
     try { server.stop("cleanup"); } catch { /* ignore */ }
     rmSync(dir, { recursive: true, force: true });

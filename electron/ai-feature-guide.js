@@ -484,7 +484,7 @@ export const AI_FEATURE_GUIDES = {
     "- `quiz_default_time` (seconds, default 20; `0` = no timer) and `quiz_default_delay` (seconds, default 0, max 120).",
     "- `quiz_speed_bonus` (boolean, default true) and `quiz_scoring` (`\"partial\"` or `\"all_or_nothing\"`).",
     "- `quiz_auto_advance` (boolean, default true) and `quiz_auto_advance_seconds` (default 5).",
-    "- `quiz_sounds` (boolean, default true), `quiz_shuffle_questions` and `quiz_shuffle_answers` (booleans, default false; AI-created quizzes should set `quiz_shuffle_answers: true` to randomize correct answer order), `quiz_theme` (locked theme id or empty), and `quiz_background` (existing workspace image asset path such as `assets/name.webp`; rendered dimmed behind the host and phones).",
+    "- `quiz_sounds` (boolean, default true), `quiz_intro_animate` (boolean, default true; shows a question-type transition before each question), `quiz_shuffle_questions` and `quiz_shuffle_answers` (booleans, default false; AI-created quizzes should set `quiz_shuffle_answers: true` to randomize correct answer order), `quiz_theme` (locked theme id or empty), and `quiz_background` (existing workspace image asset path such as `assets/name.webp`; rendered dimmed behind the host and phones).",
     "",
     "## Example quiz markdown",
     "## Which planet is closest to the Sun?",

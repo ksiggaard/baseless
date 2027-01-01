@@ -215,7 +215,9 @@ test("quiz markdown editor, phone client and sounds are present", () => {
   assert.match(html, /quiz-passcode/);
   assert.match(html, /quiz-color/);
   assert.match(html, /quiz-emoji/);
-  assert.match(html, /id="quiz-password-row" hidden/);
+  assert.doesNotMatch(html, /quiz-password-row|id="quiz-password"/, "phone quiz join must not ask for a workspace sharing password");
+  assert.doesNotMatch(client, /quiz-password/, "phone quiz client never reads or sends a sharing password");
+  assert.doesNotMatch(client, /passwordSet/, "phone quiz client never shows the sharing password field");
   assert.match(html, /id="quiz-join-title"/);
   const hostCss = read("electron/renderer/styles/quiz.css");
   assert.match(hostCss, /--option-color/);
@@ -275,8 +277,9 @@ test("closest-number slider updates the visible value and hides redundant steppe
   // The number display is a real input field that follows the slider while dragging.
   assert.match(pages, /class: "quiz-player-number-value quiz-number-value quiz-number-input"/);
   assert.match(pages, /oninput: \(e: any\) => setLocalNumber\(e\.target\.value\)/);
-  assert.match(pages, /localOnly && isSlider/);
-  assert.match(pages, /localOnly && !isSlider[\s\S]{0,60}quiz-player-number-controls/);
+  assert.match(pages, /const hostControls = localOnly \|\| !!hostLocalPlayer/);
+  assert.match(pages, /hostControls && isSlider/);
+  assert.match(pages, /hostControls && !isSlider[\s\S]{0,60}quiz-player-number-controls/);
   // Phone: the slider has its own value field, no ± buttons next to it.
   const phoneNumber = phone.slice(phone.indexOf("function renderNumberQuestion("), phone.indexOf("function popNumber("));
   assert.match(phoneNumber, /if \(document.activeElement !== display\) display.value = String\(numberValue\)/, "slider input updates its value field");
@@ -326,4 +329,198 @@ test("round icon uses the shared page icon picker (all emoji, search) and host n
   assert.match(read("electron/web-server/server.js"), /p === "\/quiz-emojis\.json"/);
   // Hint lines are not duplicated CSS clutter.
   assert.match(css, /\.quiz-player-number-hint/);
+});
+
+test("host quiz presentation has a 'Join as a player' button that opens the shared page icon picker for name and emoji", () => {
+  const pages = read("electron/renderer/features/quiz-pages.ts");
+  const picker = read("electron/renderer/features/icon-picker.ts");
+  const room = read("electron/web-server/quiz-room.js");
+  const css = read("electron/renderer/styles/quiz.css");
+  // The page-icon picker can run as a standalone emoji picker (no element/icon write).
+  assert.match(picker, /function openEmojiPicker/);
+  assert.match(picker, /const emojiOnly = iconPicker\.mode === "emoji"/);
+  assert.match(picker, /ALL_EMOJIS/);
+  assert.match(picker, /EMOJI_KEYWORDS\[e\]/);
+  // Host lobby offers joining as a player from the presenting screen.
+  assert.match(pages, /quiz-player-join-player-btn/);
+  assert.match(pages, /openEmojiPicker\?\.\(/);
+  assert.match(pages, /addPlayer\("host-local", clean, "#4f8cff", emoji\)/);
+  assert.match(pages, /submitAnswer\(playerId, stateSnapshot\.question\.id/);
+  // The host-local player goes through the same room model as LAN players
+  // (addPlayer normalises the emoji; submitAnswer takes the player id).
+  assert.match(room, /function addPlayer\(id, name, color, emoji\)/);
+  assert.match(room, /function submitAnswer\(playerId/);
+  // Styling for the button lives with the other host controls.
+  assert.match(css, /\.quiz-player-join-player-btn/);
+});
+
+test("questions open with a question-type transition overlay on the host and phones", () => {
+  const pages = read("electron/renderer/features/quiz-pages.ts");
+  const phone = read("electron/web-client/quiz.js");
+  const phoneHtml = read("electron/web-client/quiz.html");
+  const hostCss = read("electron/renderer/styles/quiz.css");
+  const phoneCss = read("electron/web-client/quiz.css");
+
+  // Host: an intro card naming the question type, animated in and out, shown
+  // while state.introUntil is in the future and removed when it passes.
+  assert.match(pages, /quiz-intro-overlay/);
+  assert.match(pages, /quiz-intro-card/);
+  assert.match(pages, /quiz-intro-leaving/);
+  assert.match(pages, /introUntil/);
+  assert.match(pages, /Single answer/);
+  assert.match(pages, /Multiple answers/);
+  assert.match(pages, /Closest number/);
+  assert.match(hostCss, /\.quiz-intro-overlay/);
+  assert.match(hostCss, /\.quiz-intro-card/);
+  assert.match(hostCss, /@keyframes quiz-intro-in/);
+  assert.match(hostCss, /@keyframes quiz-intro-out/);
+  assert.match(hostCss, /@keyframes quiz-intro-badge-pop/);
+  // reduced motion turns the animations off.
+  assert.match(hostCss, /reduced-motion[^\n]*animation:\s*none\s*!important/);
+
+  // Phones: the same transition, anchored to a dedicated overlay element.
+  assert.match(phoneHtml, /id="quiz-intro"/);
+  assert.match(phone, /quiz-intro/);
+  assert.match(phone, /introUntil/);
+  assert.match(phoneCss, /\.quiz-intro/);
+  assert.match(phoneCss, /@keyframes quiz-intro-in/);
+  assert.match(phoneCss, /@keyframes quiz-intro-out/);
+});
+
+test("quiz settings expose a Question intro animation toggle (quiz_intro_animate)", () => {
+  const pages = read("electron/renderer/features/quiz-pages.ts");
+  assert.match(pages, /Question intro animation/);
+  assert.match(pages, /quiz_intro_animate/);
+});
+
+test("number question answer experience: phone stepper shows the number text, host slider has no stray stepper input, slider view class resets", () => {
+  const pages = read("electron/renderer/features/quiz-pages.ts");
+  const phone = read("electron/web-client/quiz.js");
+
+  // Phone stepper: the value display is a div (or text) that is actually
+  // written by sync() — not display.value on a div.
+  const numFn = phone.slice(phone.indexOf("function renderNumberQuestion("), phone.indexOf("function popNumber("));
+  assert.match(numFn, /display\.textContent\s*=/, "stepper display updates textContent");
+  assert.doesNotMatch(numFn, /if \(document\.activeElement !== display\) display\.value = String\(numberValue\);\s*\n\s*if \(slider\)/, "sync() must not assign .value to the stepper display div");
+  assert.match(numFn, /setValueText|renderValue|updateDisplay/);
+
+  // Host slider: the numeric input under the slider is the single big value
+  // field; the extra stepper input is only rendered in stepper mode.
+  assert.match(pages, /hostControls && !isSlider\s*\n?\s*\? \(\(\) => \{\s*\n\s*const input = el\("input", \{\s*\n\s*class: "quiz-player-number-input quiz-number-input"/);
+
+  // Phone slider-only compact layout must not stick around on later screens.
+  assert.match(phone, /quiz-slider-view",\s*(?:false|phase|q\.type === "number" && q\.input === "slider")/);
+  assert.match(phone, /function clearNumberView|body\.classList\.remove\("quiz-slider-view"\)/);
+
+  // Host that is not playing a local player does not show a bogus "0" guess
+  // panel: it hints to guess on phones instead and lists who answered.
+  assert.match(pages, /quiz-player-number-waiting/);
+  assert.match(pages, /!hostControls\s*\n?\s*\? el\("div", \{ class: "quiz-player-number quiz-player-number-waiting quiz-pop"/);
+  assert.match(pages, /: el\("div", \{ class: `quiz-player-number quiz-pop\$\{isSlider/);
+});
+
+test("phone join picks the player emoji with a single button that opens the emoji picker sheet", () => {
+  const html = read("electron/web-client/quiz.html");
+  const phone = read("electron/web-client/quiz.js");
+  const css = read("electron/web-client/quiz.css");
+  // One button on the join form replaces the always-visible search + grid.
+  assert.match(html, /id="quiz-emoji-btn"/);
+  assert.match(html, /id="quiz-emoji-picker"/);
+  assert.match(html, /id="quiz-emoji-search"/);
+  assert.match(html, /id="quiz-emoji"/);
+  // The picker sheet is hidden until the button is pressed.
+  assert.match(html, /id="quiz-emoji-picker"[^>]*hidden/);
+  assert.match(html, /id="quiz-emoji-btn"[^>]*aria-haspopup="dialog"/);
+  // The button shows the chosen emoji and opens/closes the picker.
+  assert.match(phone, /quiz-emoji-btn/);
+  assert.match(phone, /quiz-emoji-picker/);
+  assert.match(phone, /function openEmojiPicker|function toggleEmojiPicker|openEmojiPicker\(\)/);
+  // Choosing an emoji closes the picker.
+  assert.match(phone, /closeEmojiPicker\(\)/);
+  // Styling for the button and the sheet overlay.
+  assert.match(css, /\.quiz-emoji-btn/);
+  assert.match(css, /\.quiz-emoji-picker/);
+});
+
+test("host present lobby is a two-column layout: quiz name + join info + joined players left, QR right", () => {
+  const pages = read("electron/renderer/features/quiz-pages.ts");
+  const css = read("electron/renderer/styles/quiz.css");
+  const lobby = pages.slice(pages.indexOf('} else if (s.phase === "lobby") {'), pages.indexOf('} else if (s.phase === "question" && q) {'));
+  // Two columns: left column (title, join details, roster) and right column (QR).
+  assert.match(lobby, /quiz-lobby-grid/);
+  assert.match(lobby, /quiz-lobby-left/);
+  assert.match(lobby, /quiz-lobby-right/);
+  assert.match(lobby, /quiz-lobby-title/);
+  assert.match(lobby, /pageData\.title/);
+  // The big quiz name replaces the generic "Get ready!" heading.
+  assert.doesNotMatch(lobby, /"Get ready!"/);
+  // QR sits in the right column; URL + passcode + roster stay left.
+  assert.match(lobby, /right\.append\(qrBox[^)]*\)/);
+  assert.match(lobby, /qrBox\.innerHTML = s\.qrSvg/);
+  assert.match(lobby, /left\.append\(el\("div", \{ class: "quiz-player-join-url" \}/);
+  assert.match(lobby, /el\("div", \{ class: "quiz-player-passcode" \}/);
+  assert.match(lobby, /left\.append\(roster\)/);
+  assert.match(lobby, /cardBody\.append\(el\("div", \{ class: "quiz-lobby-grid" \}, left, right\)\)/);
+  // Less clutter: the "N questions · sound on/off" line and the long
+  // scan/enter hints are gone from the lobby.
+  assert.doesNotMatch(lobby, /sound \$\{soundsOn/);
+  assert.doesNotMatch(lobby, /Scan the QR code to include the passcode automatically/);
+  // CSS: grid with QR right column, big title.
+  assert.match(css, /\.quiz-lobby-grid[^{]*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/);
+  assert.match(css, /\.quiz-lobby-right\s*\{/);
+  assert.match(css, /\.quiz-lobby-title\s*\{[^}]*font-size:\s*clamp\(/);
+});
+
+test("question results show a summary: the correct answer, the answer distribution and who picked each option", () => {
+  const pages = read("electron/renderer/features/quiz-pages.ts");
+  const phone = read("electron/web-client/quiz.js");
+  const css = read("electron/renderer/styles/quiz.css");
+  const phoneCss = read("electron/web-client/quiz.css");
+
+  assert.match(pages, /questionSummary/);
+  assert.match(pages, /renderQuestionSummaryHost/);
+  assert.match(pages, /quiz-question-summary/);
+  assert.match(pages, /quiz-summary-option/);
+  assert.match(pages, /quiz-summary-bar/);
+  assert.match(pages, /quiz-summary-picker/);
+  assert.match(pages, /data-correct/);
+  // The scoreboard is still rendered alongside the summary.
+  assert.match(pages, /renderQuestionSummaryHost\(s, q\)/);
+
+  // Phone: compact distribution as well.
+  assert.match(phone, /questionSummary/);
+  assert.match(phone, /renderQuestionSummaryPhone/);
+  assert.match(phone, /quiz-summary-option/);
+  assert.match(phoneCss, /\.quiz-summary-option/);
+
+  // CSS: bars + correct highlight + player chips.
+  assert.match(css, /\.quiz-summary-option/);
+  assert.match(css, /\.quiz-summary-option\.correct/);
+  assert.match(css, /\.quiz-summary-bar/);
+  assert.match(css, /\.quiz-summary-picker/);
+});
+
+test("finished screen celebrates the top 3 one by one (3rd, 2nd, winner) then reveals the rest with points", () => {
+  const pages = read("electron/renderer/features/quiz-pages.ts");
+  const phone = read("electron/web-client/quiz.js");
+  const css = read("electron/renderer/styles/quiz.css");
+  const phoneCss = read("electron/web-client/quiz.css");
+
+  assert.match(pages, /quiz-podium/);
+  assert.match(pages, /quiz-podium-step/);
+  assert.match(pages, /quiz-podium-place/);
+  assert.match(pages, /quiz-podium-place-\$\{i \+ 1\}/);
+  assert.match(pages, /quiz-podium-winner/);
+  assert.match(pages, /podiumParts/);
+  // Introduced in reverse order: 3rd, 2nd, then the winner.
+  assert.match(pages, /place\(2, "🥉", "3rd place"\), place\(1, "🥈", "2nd place"\), place\(0, "🏆", "Winner"\)/);
+  assert.match(pages, /quiz-podium-rest/);
+  assert.match(pages, /renderPodiumHost|buildPodium|podiumSteps/);
+  assert.match(css, /\.quiz-podium-step/);
+  assert.match(css, /\.quiz-podium-place/);
+  assert.match(css, /@keyframes quiz-podium-in/);
+
+  // Phones also celebrate the podium then show the rest.
+  assert.match(phone, /quiz-podium/);
+  assert.match(phoneCss, /\.quiz-podium-step/);
 });

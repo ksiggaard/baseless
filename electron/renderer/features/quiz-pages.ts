@@ -1,8 +1,8 @@
 // Quiz pages: live preview/settings panel and animated desktop host player.
-import { isQuizPageData, splitQuestions, isRoundSettings, parseQuizPage, enrichQuizMedia, updateQuestionSettings, updateQuestionSettingsByQuestion, updateRoundSettings, updateRoundSettingsAt, removeQuestion, shuffleQuestionAnswers, renderQuizPromptHtml, splitPromptBlocks, quizAnswerExpectation, formatGuessNumber, numberSliderRange } from "../quiz-model.js";
+import { isQuizPageData, splitQuestions, isRoundSettings, parseQuizPage, enrichQuizMedia, updateQuestionSettings, updateQuestionSettingsByQuestion, updateRoundSettings, updateRoundSettingsAt, removeQuestion, shuffleQuestionAnswers, renderQuizPromptHtml, splitPromptBlocks, quizAnswerExpectation, quizIntroMeta, formatGuessNumber, numberSliderRange } from "../quiz-model.js";
 import { resolveSlideshowTheme } from "../themes.js";
 import { youtubeEmbedSrc } from "../link-block.js";
-import { createQuizRoom } from "../../web-server/quiz-room.js";
+import { createQuizRoom, INTRO_DEFAULT_MS } from "../../web-server/quiz-room.js";
 import type { ElBuilder } from "./types.js";
 
 export interface QuizPagesContext {
@@ -19,12 +19,13 @@ export interface QuizPagesContext {
   savePageProperties: (pageId: string, overrides: any) => Promise<any>;
   openMediaLibraryPicker?: (opts: any) => void;
   openBulkIconPicker?: (anchor: any, onPick: (payload: any) => void) => void;
+  openEmojiPicker?: (anchor: any, onPick: (emoji: string) => void, opts?: any) => void;
 }
 
 type SoundName = "start" | "submit" | "correct" | "wrong" | "timeup" | "results";
 
 export function createQuizPagesFeature(ctx: QuizPagesContext) {
-  const { el, state, api, currentReadonly, attachmentUrl, editorBlocks, blockEditorData, blocksCommit, rerenderMain, showToast, savePageProperties, openMediaLibraryPicker, openBulkIconPicker } = ctx;
+  const { el, state, api, currentReadonly, attachmentUrl, editorBlocks, blockEditorData, blocksCommit, rerenderMain, showToast, savePageProperties, openMediaLibraryPicker, openBulkIconPicker, openEmojiPicker } = ctx;
   let activeHostCleanup: (() => void) | null = null;
   let quizPreviewTimer: any = 0;
 
@@ -592,6 +593,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
     const optionsBody = el("div", { class: "quiz-preview-options-body" },
       el("div", { class: "quiz-preview-settings-row" },
         toggle("Sound effects", "quiz_sounds", settings.sounds),
+        toggle("Question intro animation", "quiz_intro_animate", settings.intro),
         toggle("Speed bonus", "quiz_speed_bonus", settings.speedBonus),
         toggle("Auto-advance", "quiz_auto_advance", settings.autoAdvance),
       ),
@@ -765,6 +767,18 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
     }
 
     let localRoom: any = null;
+    // Host-presenter local player ("Join as a player" from the presenting
+    // screen): a player in the same room/session as LAN players who answers
+    // on the presenter's screen. Local presenter mode only; null until joined.
+    let hostLocalPlayer: any = null;
+    const addHostLocalPlayer = (name: string, emoji: string) => {
+      if (!localRoom || localOnly) return null;
+      const clean = String(name || "").trim().slice(0, 64) || "Host";
+      hostLocalPlayer = localRoom.addPlayer("host-local", clean, "#4f8cff", emoji);
+      if (!hostLocalPlayer) return null;
+      applyState(localRoom.hostState());
+      return hostLocalPlayer;
+    };
     let stateSnapshot: any = null;
     let hostRenderKey = "";
     let lastLeaderboardOrder: string[] = [];
@@ -815,6 +829,64 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
     let lastQuestionId = "";
     let closed = false;
     const timers: any[] = [];
+    // Question-type intro transition layer: sits above the stage while the
+    // room's intro cue (introUntil) runs, then animates out.
+    const introLayer = el("div", { class: "quiz-intro-overlay", "aria-live": "polite" });
+    introLayer.hidden = true;
+
+    // Question-type intro transition (host): state.introUntil from the room
+    // tells host and phones how long the "Single answer / Multiple answers /
+    // Closest number" card stays up when a question opens.
+    let introShownKey = "";
+    let introTimers: any[] = [];
+    function introActive(s: any) {
+      return !!(s && s.phase === "question" && s.question && Number.isFinite(Number(s.introUntil)) && Number(s.introUntil) > Date.now());
+    }
+    function introRemaining(s: any) {
+      return s && Number.isFinite(Number(s.introUntil)) ? Math.max(0, Number(s.introUntil) - Date.now()) : 0;
+    }
+    function hideQuestionIntro() {
+      for (const t of introTimers) { clearTimeout(t); clearInterval(t); }
+      introTimers = [];
+      introLayer.hidden = true;
+      introLayer.replaceChildren();
+      introLayer.classList.remove("quiz-intro-visible", "quiz-intro-leaving");
+    }
+    function showQuestionIntro(s: any) {
+      const q = s && s.phase === "question" ? s.question : null;
+      const key = q ? `${s.questionIndex}:${q.id}` : "";
+      if (!q || !introActive(s)) { hideQuestionIntro(); introShownKey = ""; return; }
+      if (introShownKey === key) return;
+      hideQuestionIntro();
+      introShownKey = key;
+      const meta = quizIntroMeta(q);
+      const remain = introRemaining(s);
+      const leaveMs = Math.min(420, Math.max(120, Math.round(remain * 0.35)));
+      const outAt = Math.max(0, remain - leaveMs);
+      introLayer.replaceChildren(el("div", { class: `quiz-intro-card quiz-intro-${meta.kind}`, role: "status" },
+        el("div", { class: "quiz-intro-kicker" }, `Question ${s.questionIndex + 1} of ${s.totalQuestions}`),
+        el("div", { class: "quiz-intro-icon", "aria-hidden": "true" }, meta.icon),
+        el("div", { class: "quiz-intro-title" }, meta.title),
+        el("div", { class: "quiz-intro-hint" }, meta.hint),
+      ));
+      introLayer.hidden = false;
+      // Restart the entry animation (and set the animation duration via a CSS var
+      // so short intro cues don't overstay).
+      introLayer.classList.remove("quiz-intro-visible", "quiz-intro-leaving");
+      introLayer.style.setProperty("--quiz-intro-leave-ms", `${leaveMs}ms`);
+      void introLayer.offsetWidth;
+      introLayer.classList.add("quiz-intro-visible");
+      introTimers.push(setTimeout(() => {
+        introLayer.classList.add("quiz-intro-leaving");
+        // When the exit animation finishes the controls unlock; re-render the host
+        // so the reveal/submit buttons appear.
+        introTimers.push(setTimeout(() => {
+          hideQuestionIntro();
+          introShownKey = "";
+          if (!closed) { hostRenderKey = ""; renderHost(); }
+        }, leaveMs));
+      }, outAt));
+    }
 
     const stage = el("div", { class: "quiz-player-stage" });
     const autoProgress = el("div", { class: "quiz-player-auto-progress" },
@@ -832,12 +904,13 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         el("button", { class: "quiz-player-btn", type: "button", onclick: () => cleanup() }, "Close"),
       ),
     );
-    overlay.append(topbar, stage, autoProgress, controls);
+    overlay.append(topbar, stage, autoProgress, introLayer, controls);
 
     function cleanup() {
       if (closed) return;
       closed = true;
       for (const t of timers) { clearInterval(t); clearTimeout(t); }
+      hideQuestionIntro();
       document.removeEventListener("keydown", onKey, true);
       window.removeEventListener("message", onYoutubeMessage);
       try { localRoom?.dispose?.(); } catch { /* ignore */ }
@@ -910,7 +983,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
     }
 
     function toggleLocalOption(optionId: string, type: string) {
-      if (!localOnly || !stateSnapshot || stateSnapshot.phase !== "question" || stateSnapshot.optionsReady === false) return;
+      if (!stateSnapshot || stateSnapshot.phase !== "question" || stateSnapshot.optionsReady === false) return;
       if (type === "single") localSelected = new Set([optionId]);
       else if (localSelected.has(optionId)) localSelected.delete(optionId);
       else localSelected.add(optionId);
@@ -918,10 +991,11 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
     }
 
     async function submitLocalAnswer() {
-      if (!localOnly || !localRoom || !stateSnapshot || stateSnapshot.phase !== "question" || !stateSnapshot.question) return;
+      const playerId = localOnly ? "local" : hostLocalPlayer ? "host-local" : "";
+      if (!playerId || !localRoom || !stateSnapshot || stateSnapshot.phase !== "question" || !stateSnapshot.question) return;
       const isNumber = stateSnapshot.question.type === "number";
       if (isNumber ? !Number.isFinite(Number(localNumberValue)) : !localSelected.size) return;
-      const res = localRoom.submitAnswer("local", stateSnapshot.question.id, isNumber ? [localNumberValue] : [...localSelected], Date.now());
+      const res = localRoom.submitAnswer(playerId, stateSnapshot.question.id, isNumber ? [localNumberValue] : [...localSelected], Date.now());
       if (!res?.ok) { showToast(res?.error || "Could not submit answer"); return; }
       applyState(localRoom.hostState());
     }
@@ -1110,6 +1184,51 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
       timers.push(setTimeout(() => wrap.remove(), 6500));
     }
 
+    // Question summary on the results screen: what the right answer was, how
+    // the answers were distributed, and which players (colour + emoji) picked
+    // each option.
+    function renderQuestionSummaryHost(s: any, q: any) {
+      const sum = s.questionSummary;
+      if (!sum) return null;
+      if (sum.kind !== "options") return null;
+      const maxCount = Math.max(1, ...sum.options.map((o: any) => Number(o.count) || 0));
+      const total = Number(sum.totalAnswered) || 0;
+      const totalPlayers = Number(sum.playerCount) || 0;
+      const card = el("div", { class: "quiz-player-card quiz-pop quiz-question-summary" },
+        el("div", { class: "quiz-summary-head" },
+          el("div", { class: "quiz-player-kicker" }, `Question ${s.questionIndex + 1} · Answer summary`),
+          el("div", { class: "quiz-summary-counts" }, `${total} of ${totalPlayers} answered`),
+        ),
+        el("div", { class: "quiz-summary-correct" },
+          el("span", { class: "quiz-summary-correct-label" }, "Correct answer"),
+          el("span", { class: "quiz-summary-correct-text" }, (sum.options || []).filter((o: any) => o.correct).map((o: any) => o.text).join(" · ") || "—"),
+        ),
+        el("div", { class: "quiz-summary-options" },
+          ...(sum.options || []).map((o: any) => {
+            const pct = Math.round(((Number(o.count) || 0) / maxCount) * 100);
+            return el("div", { class: `quiz-summary-option${o.correct ? " correct" : ""}`, "data-correct": o.correct ? "true" : "false" },
+              el("div", { class: "quiz-summary-row" },
+                el("span", { class: "quiz-summary-mark" }, o.correct ? "✓" : "•"),
+                el("span", { class: "quiz-summary-text" }, o.text),
+                el("span", { class: "quiz-summary-n" }, `${o.count || 0}`),
+              ),
+              el("div", { class: "quiz-summary-bar" }, el("div", { class: "quiz-summary-bar-fill", style: `width:${pct}%` })),
+              (o.players || []).length
+                ? el("div", { class: "quiz-summary-pickers" },
+                    ...o.players.map((p: any) => el("span", { class: "quiz-summary-picker", title: p.name },
+                      el("span", { class: "quiz-player-dot", style: `background:${p.color || "#4f8cff"}` }),
+                      el("span", { class: "quiz-summary-picker-emoji" }, p.emoji || "🙂"),
+                      el("span", { class: "quiz-summary-picker-name" }, p.name),
+                    )),
+                  )
+                : null,
+            );
+          }),
+        ),
+      );
+      return card;
+    }
+
     function renderNumberResultsHost(s: any, q: any) {
       const nr = s.numberResults || {};
       const unit = String(nr.unit ?? q.unit ?? "");
@@ -1141,6 +1260,81 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
             );
           }),
         ),
+      );
+      return card;
+    }
+
+    // Finished screen: celebrate the top 3 like a sports podium — 3rd place
+    // first, then 2nd, then the winner with confetti — then show the rest of
+    // the players with their points. `podiumParts(standings)` splits the
+    // leaderboard into the three introduction steps and the remaining players.
+    function podiumParts(standings: any[]) {
+      const list = Array.isArray(standings) ? standings : [];
+      const place = (idx: number, medal: string, label: string) => {
+        const row = list[idx];
+        return row ? { row, medal, label } : null;
+      };
+      const steps = [place(2, "🥉", "3rd place"), place(1, "🥈", "2nd place"), place(0, "🏆", "Winner")].filter(Boolean) as any[];
+      return { steps, rest: list.slice(3) };
+    }
+    function renderPodiumHost(s: any, standings: any[]) {
+      const card = el("div", { class: "quiz-player-card quiz-pop quiz-player-finished quiz-podium" });
+      if (!standings.length) {
+        card.append(
+          el("div", { class: "quiz-player-kicker" }, "Finished"),
+          el("h1", { class: "quiz-player-heading" }, "Final standings"),
+          el("p", { class: "quiz-player-muted" }, "No players joined this room."),
+        );
+        return card;
+      }
+      const { steps, rest } = podiumParts(standings);
+      const intro = el("div", { class: "quiz-podium-intro" });
+      const stepEls = steps.map((step: any, i: number) => {
+        const row = step.row;
+        const leader = isLeaderRow(row, standings) && i === steps.length - 1;
+        const elStep = el("div", { class: `quiz-podium-step quiz-podium-place-${i + 1}${i === steps.length - 1 ? " quiz-podium-winner" : ""}`, "data-player-id": row.id },
+          el("div", { class: "quiz-podium-medal", "aria-hidden": "true" }, i === steps.length - 1 && row.emoji ? row.emoji : step.medal),
+          el("div", { class: "quiz-podium-place" }, step.label),
+          el("div", { class: "quiz-podium-name" }, row.name || "Player"),
+          el("div", { class: "quiz-podium-points" }, `${row.score} pt${row.score === 1 ? "" : "s"}`),
+          leader ? el("div", { class: "quiz-podium-crown", "aria-hidden": "true" }, "👑") : null,
+        );
+        return elStep;
+      });
+      const restList = el("div", { class: "quiz-podium-rest" },
+        el("div", { class: "quiz-podium-rest-title" }, rest.length ? "Everyone else" : "Final standings"),
+        ...(rest.length ? rest : standings).map((row: any) => el("div", { class: `quiz-player-rank-row quiz-podium-rest-row${isLeaderRow(row, standings) ? " winner" : ""}`, "data-player-id": row.id },
+          playerIdentity(row, { rank: row.rank, leader: isLeaderRow(row, standings) }),
+          el("strong", {}, `${row.score} pts`),
+        )),
+      );
+      // Rest players start hidden; the reveal shows each step in order.
+      restList.classList.add("quiz-podium-hidden");
+      const showStep = (i: number) => {
+        const node = stepEls[i];
+        if (!node) return;
+        node.classList.add("quiz-podium-shown");
+      };
+      if (reducedMotion) {
+        for (let i = 0; i < stepEls.length; i++) showStep(i);
+        restList.classList.remove("quiz-podium-hidden");
+        restList.classList.add("quiz-podium-shown");
+      } else {
+        const stepMs = 1600;
+        steps.forEach((_: any, i: number) => {
+          timers.push(setTimeout(() => showStep(i), i * stepMs + 250));
+        });
+        timers.push(setTimeout(() => {
+          restList.classList.remove("quiz-podium-hidden");
+          restList.classList.add("quiz-podium-shown");
+        }, steps.length * stepMs + 350));
+      }
+      intro.append(...stepEls);
+      card.append(
+        el("div", { class: "quiz-player-kicker" }, "Finished"),
+        el("h1", { class: "quiz-player-heading quiz-player-congrats" }, localOnly ? "🎉 Congratulations!" : "🎉 That's a wrap!"),
+        intro,
+        restList,
       );
       return card;
     }
@@ -1210,6 +1404,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         index: s.questionIndex,
         question: q ? q.id : "",
         ready: s.phase === "question" ? s.optionsReady : true,
+        intro: s.phase === "question" ? (introActive(s) ? 1 : 0) : 0,
         waiting: s.phase === "question" ? !!s.waitingForVideo : false,
         leaderboard: revealed ? s.leaderboard || [] : null,
         results: s.phase === "results" ? s.results || null : null,
@@ -1217,6 +1412,9 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         qtype: q ? q.type : "",
         round: s.phase === "round" ? s.round || null : null,
         roundAuto: s.phase === "round" ? s.roundAutoResumeAt || null : null,
+        // Lobby re-renders when the local host player joins/changes so the
+        // roster and the join button label update.
+        hostPlayer: s.phase === "lobby" && hostLocalPlayer ? `${hostLocalPlayer.name}|${hostLocalPlayer.emoji}` : "",
       });
     }
 
@@ -1228,12 +1426,8 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
       if (phaseKey === hostRenderKey) {
         const answered = overlay.querySelector(".quiz-player-answered");
         if (answered) answered.textContent = `${s.answeredCount ?? 0} / ${s.playerCount} answered`;
-        const lobbyPlayers = overlay.querySelector('[data-role="lobby-players"]');
-        if (lobbyPlayers) lobbyPlayers.textContent = localOnly
-          ? "Play at your own pace — start the quiz, click an answer and see your score."
-          : remote
-            ? `${s.playerCount} player${s.playerCount === 1 ? "" : "s"} joined. Scan the QR code or open the URL and enter the passcode.`
-            : "Start the quiz to present the first question.";
+        const lobbyCount = overlay.querySelector(".quiz-lobby-players-count");
+        if (lobbyCount) lobbyCount.textContent = `${(s.players || []).length} joined`;
         syncRoster(overlay.querySelector('[data-role="lobby-roster"]'), s.players || [], false);
         syncRoster(overlay.querySelector('[data-role="answer-roster"]'), s.players || [], true);
         renderTimerFields(overlay);
@@ -1271,27 +1465,34 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         const card = el("div", { class: "quiz-player-card quiz-pop" });
         const cardBody = el("div", { class: "quiz-player-fit" });
         card.append(cardBody);
-        cardBody.append(
-          el("div", { class: "quiz-player-kicker" }, localOnly ? "Single-player mode" : remote ? "LAN quiz room" : "Local presenter mode"),
-          el("h1", { class: "quiz-player-heading" }, "Get ready!"),
-          el("p", { class: "quiz-player-muted", "data-role": "lobby-players" }, localOnly
-            ? "Play at your own pace — start the quiz, click an answer and see your score."
-            : remote
-              ? `${s.playerCount} player${s.playerCount === 1 ? "" : "s"} joined. Scan the QR code or open the URL and enter the passcode.`
-              : "Start the quiz to present the first question."),
+        const modeKicker = localOnly ? "Single-player mode" : remote ? "LAN quiz room" : "Local presenter mode";
+        const left = el("div", { class: "quiz-lobby-left" });
+        const right = el("div", { class: "quiz-lobby-right" });
+        left.append(
+          el("div", { class: "quiz-player-kicker" }, modeKicker),
+          el("h1", { class: "quiz-lobby-title" }, pageData.title || "Quiz"),
         );
-        if (remote && s.qrSvg) {
+        if (localOnly) {
+          left.append(el("p", { class: "quiz-player-muted", "data-role": "lobby-players" }, "Play at your own pace — start the quiz, click an answer and see your score."));
+        } else if (remote) {
+          left.append(el("div", { class: "quiz-lobby-join-label" }, "Join on your phone"));
+          left.append(el("div", { class: "quiz-player-join-url" }, s.joinUrl || shareUrl || `URL for room ${roomToken}`));
+          left.append(
+            el("div", { class: "quiz-player-passcode" }, "Passcode: ", el("strong", {}, s.joinPasscode || "")),
+          );
+          const hasQr = !!(s.qrSvg);
           const networkLabel = s.networkName && s.networkName !== s.interfaceName
             ? `Wi‑Fi “${s.networkName}”`
             : s.interfaceName ? `network interface ${s.interfaceName}` : "LAN";
+          const quietMeta = hasQr
+            ? el("div", { class: "quiz-lobby-network" }, el("span", { class: "quiz-player-network-label" }, "Same network:"), el("strong", {}, networkLabel))
+            : el("div", { class: "quiz-player-network" },
+                el("span", { class: "quiz-player-network-label" }, "Phone and host must be on the same network:"),
+                el("strong", {}, networkLabel),
+                s.bindAddress ? el("span", { class: "quiz-player-network-meta" }, s.interfaceName && s.networkName !== s.interfaceName ? ` (${s.interfaceName} · ${s.bindAddress})` : ` (${s.bindAddress})`) : null,
+              );
+          left.append(quietMeta);
           const joinPort = (() => { try { return new URL(s.joinUrl || shareUrl).port || "47860"; } catch { return "47860"; } })();
-          cardBody.append(
-            el("div", { class: "quiz-player-network" },
-              el("span", { class: "quiz-player-network-label" }, "Phone and host must be on the same network:"),
-              el("strong", {}, networkLabel),
-              s.bindAddress ? el("span", { class: "quiz-player-network-meta" }, s.interfaceName && s.networkName !== s.interfaceName ? ` (${s.interfaceName} · ${s.bindAddress})` : ` (${s.bindAddress})`) : null,
-            ),
-          );
           if (s.firewall && s.firewall.needsAllow) {
             const allowBtn = el("button", {
               class: "small-btn primary quiz-allow-firewall-btn", type: "button",
@@ -1310,39 +1511,84 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
                 }
               },
             }, "Allow phone connections…");
-            cardBody.append(el("div", { class: "quiz-player-firewall-blocked" },
+            left.append(el("div", { class: "quiz-player-firewall-blocked" },
               el("strong", {}, "Phone connections are blocked by the host firewall"),
               el("div", { class: "quiz-player-muted" }, `Allow TCP port ${s.firewall.port} on ${s.firewall.interfaceName || "this network"} so phones can load the quiz. Your system will ask for permission.`),
               allowBtn,
             ));
-          } else if (s.firewall?.enabled) {
-            cardBody.append(el("div", { class: "quiz-player-muted quiz-player-firewall-hint" }, `Firewall allows TCP port ${joinPort} on ${s.firewall.interfaceName || "this network"}.`));
-          } else {
-            cardBody.append(el("div", { class: "quiz-player-muted quiz-player-firewall-hint" }, `If the phone cannot load the URL, check that the host firewall allows TCP port ${joinPort}.`));
+          } else if (hasQr) {
+            const fw = s.firewall?.enabled
+              ? `Firewall allows TCP port ${joinPort}.`
+              : `If phones cannot connect, allow TCP port ${joinPort} in the host firewall.`;
+            left.append(el("div", { class: "quiz-player-muted quiz-player-firewall-hint" }, fw));
           }
-          const joinBox = el("div", { class: "quiz-player-join" });
-          const qrBox = el("div", { class: "quiz-player-qr" });
-          qrBox.innerHTML = s.qrSvg;
-          const info = el("div", { class: "quiz-player-join-info" },
-            el("div", { class: "quiz-player-kicker" }, "Join on your phone"),
-            el("div", { class: "quiz-player-join-url" }, s.joinUrl || shareUrl || `URL for room ${roomToken}`),
-            el("div", { class: "quiz-player-passcode" }, "Passcode: ", el("strong", {}, s.joinPasscode || "")),
-            el("div", { class: "quiz-player-muted" }, "Scan the QR code to include the passcode automatically, or open the URL and enter it."),
-          );
-          joinBox.append(qrBox, info);
-          cardBody.append(joinBox);
+          if (hasQr) {
+            const qrBox = el("div", { class: "quiz-player-qr" });
+            qrBox.innerHTML = s.qrSvg;
+            right.append(qrBox, el("div", { class: "quiz-lobby-qr-caption" }, "Scan to join"));
+          }
+        } else {
+          left.append(el("p", { class: "quiz-player-muted", "data-role": "lobby-players" }, "Start the quiz to present the first question."));
         }
-        cardBody.append(el("p", { class: "quiz-player-muted" }, `${s.totalQuestions} question${s.totalQuestions === 1 ? "" : "s"} · sound ${soundsOn ? "on" : "off"}`));
-        const roster = el("div", { class: "quiz-player-roster", "data-role": "lobby-roster" });
+        // Who is already in: heading + roster chips (always visible so the
+        // host can see the room fill up).
+        const joinedCount = (s.players || []).length;
+        left.append(el("div", { class: "quiz-lobby-players-head" },
+          el("span", { class: "quiz-lobby-players-label" }, "Players in"),
+          el("span", { class: "quiz-lobby-players-count" }, `${joinedCount} joined`),
+        ));
+        const roster = el("div", { class: "quiz-player-roster quiz-lobby-roster", "data-role": "lobby-roster" });
         syncRoster(roster, s.players || [], false);
-        cardBody.append(roster);
+        left.append(roster);
+        cardBody.append(el("div", { class: "quiz-lobby-grid" }, left, right));
         stage.append(card);
+        if (!localOnly) {
+          controls.append(el("button", {
+            class: "quiz-player-btn quiz-player-join-player-btn",
+            type: "button",
+            title: "Join this quiz as a player on this screen — pick a name and emoji, then start",
+            onclick: (e: any) => {
+              const anchor = e.currentTarget;
+              const showJoinForm = (emoji: string) => {
+                const nameInput = el("input", {
+                  class: "quiz-player-join-name-input", type: "text", maxlength: "64",
+                  placeholder: "Your name", "aria-label": "Your name",
+                  value: hostLocalPlayer?.name || "Host",
+                });
+                const joinPop = el("div", { class: "quiz-player-join-pop", role: "dialog", "aria-label": "Join as a player" },
+                  el("div", { class: "quiz-player-join-pop-title" }, "Join as a player"),
+                  el("button", {
+                    class: "quiz-player-join-pop-preview", type: "button",
+                    title: "Choose your emoji with the page icon picker",
+                    onclick: () => {
+                      const reopen = () => openEmojiPicker?.(anchor, (picked) => { joinPop.remove(); showJoinForm(picked); }, { placement: "auto", title: "Choose your emoji" });
+                      reopen();
+                    },
+                  }, el("span", { class: "quiz-player-join-pop-emoji" }, emoji || "🙂"), el("span", { class: "quiz-player-join-pop-change" }, "Change emoji")),
+                  nameInput,
+                  el("div", { class: "quiz-player-join-pop-actions" },
+                    el("button", { class: "quiz-player-btn primary", type: "button", onclick: () => { addHostLocalPlayer(nameInput.value.trim() || "Host", emoji || "🙂"); joinPop.remove(); } }, "Join"),
+                    el("button", { class: "quiz-player-btn", type: "button", onclick: () => joinPop.remove() }, "Cancel"),
+                  ),
+                );
+                nameInput.addEventListener("keydown", (ev: any) => {
+                  if (ev.key === "Enter") { ev.preventDefault(); addHostLocalPlayer(nameInput.value.trim() || "Host", emoji || "🙂"); joinPop.remove(); }
+                  if (ev.key === "Escape") { ev.stopPropagation(); joinPop.remove(); }
+                });
+                overlay.append(joinPop);
+                nameInput.focus();
+              };
+              openEmojiPicker?.(anchor, (picked) => showJoinForm(picked), { placement: "auto", title: "Choose your emoji" });
+            },
+          }, hostLocalPlayer ? `Change player (${hostLocalPlayer.emoji} ${hostLocalPlayer.name})` : "Join as a player"));
+        }
         controls.append(
           el("button", { class: "quiz-player-btn primary", type: "button", onclick: () => void command("start") }, "Start quiz"),
         );
       } else if (s.phase === "question" && q) {
         const expectation = quizAnswerExpectation(q);
         const isNumberQ = q.type === "number";
+        const intro = introActive(s);
         const card = el("div", { class: "quiz-player-card quiz-pop quiz-question-card" });
         const cardBody = el("div", { class: "quiz-player-fit" });
         card.append(cardBody);
@@ -1362,8 +1608,10 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           if (hasVideo) media.classList.add("quiz-player-media-video");
           cardBody.append(media);
         }
-        cardBody.append(el("div", { class: `quiz-player-expectation ${expectation.kind}` }, expectation.instruction));
-        if (!s.optionsReady) {
+        if (!intro) cardBody.append(el("div", { class: `quiz-player-expectation ${expectation.kind}` }, expectation.instruction));
+        if (intro) {
+          // The intro overlay covers the transition; just show the prompt under it.
+        } else if (!s.optionsReady) {
           const waitingVideo = !!s.waitingForVideo;
           cardBody.append(el("div", { class: "quiz-player-warmup" },
             el("div", { class: "quiz-player-kicker" }, waitingVideo ? "Watch the video" : "Get ready"),
@@ -1388,8 +1636,9 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
             const fmtN = (v: any) => formatGuessNumber(v, fmtOpts);
             const isSlider = q.input === "slider";
             const range = numberSliderRange(q);
-            const current = localOnly ? (localNumberValue ?? range.min) : 0;
-            const sliderInput = isSlider && localOnly
+            const hostControls = localOnly || !!hostLocalPlayer;
+            const current = localNumberValue ?? range.min;
+            const sliderInput = isSlider && hostControls
               ? (() => {
                   const input = el("input", {
                     class: "quiz-player-number-slider quiz-number-slider", type: "range",
@@ -1405,9 +1654,15 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
                   );
                 })()
               : null;
-            const numWrap = el("div", { class: `quiz-player-number quiz-pop${isSlider ? " quiz-player-number-slider-mode" : ""}${q.scoring === "proximity" ? " quiz-player-number-proximity" : ""}` },
+            const numWrap = !hostControls
+              ? el("div", { class: "quiz-player-number quiz-player-number-waiting quiz-pop" },
+                  el("div", { class: "quiz-player-number-hint" }, "Guess the number on your phone 🤳"),
+                  el("div", { class: "quiz-player-muted" }, range.min != null || range.max != null
+                    ? `Range: ${fmtN(range.min)} to ${fmtN(range.max)}`
+                    : "Closest guess wins!"))
+              : el("div", { class: `quiz-player-number quiz-pop${isSlider ? " quiz-player-number-slider-mode" : ""}${q.scoring === "proximity" ? " quiz-player-number-proximity" : ""}` },
               sliderInput,
-              localOnly && isSlider
+              hostControls && isSlider
                 ? el("input", {
                     class: "quiz-player-number-value quiz-number-value quiz-number-input", type: "number", inputmode: "decimal",
                     step: String(step), min: q.min != null ? String(q.min) : null, max: q.max != null ? String(q.max) : null,
@@ -1416,13 +1671,13 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
                     onchange: (e: any) => setLocalNumber(e.target.value),
                   })
                 : el("div", { class: "quiz-player-number-value quiz-number-value" }, fmtN(current)),
-              localOnly && !isSlider
+              hostControls && !isSlider
                 ? el("div", { class: "quiz-player-number-controls" },
                     el("button", { class: "quiz-player-number-step quiz-number-minus", type: "button", onclick: () => setLocalNumber((localNumberValue ?? 0) - step) }, `− ${step}${unit ? " " + unit : ""}`),
                     el("button", { class: "quiz-player-number-step quiz-number-plus", type: "button", onclick: () => setLocalNumber((localNumberValue ?? 0) + step) }, `+ ${step}${unit ? " " + unit : ""}`),
                   )
                 : null,
-              localOnly
+              hostControls && !isSlider
                 ? (() => {
                     const input = el("input", {
                       class: "quiz-player-number-input quiz-number-input", type: "number", inputmode: "decimal",
@@ -1440,9 +1695,10 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
               ...((s.players || []).filter((p: any) => p.answered).slice(0, 12).map((p: any) => el("div", { class: "quiz-player-number-chip" }, playerIdentity(p), "✅"))),
             ));
           } else {
-          if (localOnly) {
+          if (localOnly || hostLocalPlayer) {
             const lastKey = "ABCDEFGH"[Math.max(0, Math.min(7, q.options.length - 1))] || "H";
-            cardBody.append(el("div", { class: "quiz-player-local-keys" }, `Keys: A–${lastKey} choose · Enter submits`));
+            const who = localOnly ? "" : `${hostLocalPlayer?.emoji || "🙂"} ${hostLocalPlayer?.name || "Host"} · `;
+            cardBody.append(el("div", { class: "quiz-player-local-keys" }, `${who}Keys: A–${lastKey} choose · Enter submits`));
           }
           cardBody.append(el("div", { class: "quiz-player-options" },
             ...q.options.map((o: any, i: number) => {
@@ -1450,7 +1706,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
               const color = optionColor(i);
               const mark = el("span", { class: "quiz-player-mark" }, key);
               const text = richSpan("quiz-player-option-text", o.text);
-              if (!localOnly) {
+              if (!localOnly && !hostLocalPlayer) {
                 const optEl = el("div", {
                   class: `quiz-player-option quiz-option-color-${i % OPTION_COLORS.length}`,
                   style: `animation-delay:${Math.min(i * 60, 360)}ms`,
@@ -1488,7 +1744,10 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           }
         }
         stage.append(card);
-        if (s.optionsReady) {
+        if (intro) {
+          // Controls unlock when the intro transition ends (showQuestionIntro
+          // re-renders the host at that point).
+        } else if (s.optionsReady) {
           if (localOnly) {
             controls.append(el("button", {
               class: "quiz-player-btn primary quiz-local-submit", type: "button",
@@ -1496,6 +1755,13 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
               onclick: () => void submitLocalAnswer(),
             }, q.type === "number" ? "Lock in my guess" : "Submit answer"));
           } else {
+            if (hostLocalPlayer) {
+              controls.append(el("button", {
+                class: "quiz-player-btn primary quiz-local-submit", type: "button",
+                disabled: (q.type === "number" ? !Number.isFinite(Number(localNumberValue)) : !localSelected.size) ? "disabled" : null,
+                onclick: () => void submitLocalAnswer(),
+              }, q.type === "number" ? "Lock in my guess" : "Submit answer"));
+            }
             controls.append(el("button", { class: "quiz-player-btn primary", type: "button", onclick: () => void command("lock") }, "Reveal answers"));
           }
         } else if (s.waitingForVideo) {
@@ -1509,11 +1775,16 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
             onclick: () => void command("skip-wait"),
           }, "Skip wait"));
         }
-        if (!localOnly) controls.append(el("button", { class: "quiz-player-btn", type: "button", onclick: () => void command("finish") }, "Finish quiz"));
+        if (!localOnly && !intro) controls.append(el("button", { class: "quiz-player-btn", type: "button", onclick: () => void command("finish") }, "Finish quiz"));
       } else if (s.phase === "results" && q) {
-        if (q.type === "number" && s.numberResults) stage.append(renderNumberResultsHost(s, q));
+        const summaryCard = q.type === "number" && s.numberResults ? renderNumberResultsHost(s, q) : renderQuestionSummaryHost(s, q);
         const scoreboard = makeScoreboard(s);
-        if (scoreboard) stage.append(scoreboard);
+        const columns = [summaryCard, scoreboard].filter(Boolean);
+        if (columns.length > 1) {
+          stage.append(el("div", { class: `quiz-results-grid${columns.length > 2 ? " quiz-results-grid-wide" : ""}` }, ...columns));
+        } else if (columns.length === 1) {
+          stage.append(columns[0]);
+        }
         const last = s.questionIndex + 1 >= s.totalQuestions;
         controls.append(
           el("button", { class: "quiz-player-btn primary", type: "button", onclick: () => void command("next") }, last ? "Show final results" : "Next question"),
@@ -1521,41 +1792,12 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         );
       } else if (s.phase === "finished") {
         const standings = Array.isArray(s.leaderboard) ? s.leaderboard : [];
-        const top = topScoreOf(standings);
-        const leaders = standings.filter((row: any) => isLeaderRow(row, standings));
-        const names = formatNames(leaders.map((row: any) => row.name));
-        const card = el("div", { class: "quiz-player-card quiz-pop quiz-player-finished" });
-        if (standings.length) {
-          const congrats = localOnly
-            ? "🎉 Congratulations!"
-            : `🎉 ${leaders.length > 1 ? `It's a tie — congratulations, ${names}!` : `Congratulations, ${names}!`}`;
-          const winnerLine = localOnly
-            ? (top > 0 ? `You scored ${top} point${top === 1 ? "" : "s"}.` : "No points scored — thanks for playing!")
-            : top > 0
-              ? (leaders.length > 1 ? `They tied with ${top} point${top === 1 ? "" : "s"}.` : `${names} won with ${top} point${top === 1 ? "" : "s"}.`)
-              : "No points scored — thanks for playing!";
-          card.append(
-            el("div", { class: "quiz-player-kicker" }, "Finished"),
-            el("h1", { class: "quiz-player-heading quiz-player-congrats" }, congrats),
-            el("p", { class: "quiz-player-muted quiz-player-winner-line" }, winnerLine),
-          );
-        } else {
-          card.append(
-            el("div", { class: "quiz-player-kicker" }, "Finished"),
-            el("h1", { class: "quiz-player-heading" }, "Final standings"),
-          );
-        }
-        card.append(
-          ...standings.map((row: any) => el("div", { class: `quiz-player-rank-row${isLeaderRow(row, standings) ? " winner" : ""}` },
-            playerIdentity(row, { rank: row.rank, leader: isLeaderRow(row, standings) }),
-            el("strong", {}, `${row.score} pts`),
-          )),
-        );
-        if (!standings.length) card.append(el("p", { class: "quiz-player-muted" }, "No players joined this room."));
+        const card = renderPodiumHost(s, standings);
         stage.append(card);
         renderConfetti();
         controls.append(el("button", { class: "quiz-player-btn primary", type: "button", onclick: () => cleanup() }, "Close"));
       }
+
       renderTimerFields(overlay);
       try { overlay.focus({ preventScroll: true }); } catch { /* ignore */ }
     }
@@ -1595,6 +1837,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
       stateSnapshot = next;
       applyQuizBackground(next);
       playForTransition(next);
+      showQuestionIntro(next);
       renderHost();
     }
 
@@ -1644,6 +1887,13 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
         else if (phase === "round") { ev.preventDefault(); void command("next"); }
         else if (phase === "question") {
           if (localOnly) return;
+          if (hostLocalPlayer && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+            if (stateSnapshot.optionsReady !== false) {
+              ev.preventDefault();
+              if (stateSnapshot.question?.type === "number" ? Number.isFinite(Number(localNumberValue)) : localSelected.size) void submitLocalAnswer();
+              return;
+            }
+          }
           ev.preventDefault(); void command("lock");
         }
         else if (phase === "results") { ev.preventDefault(); void command("next"); }
@@ -1666,7 +1916,8 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
           return r.result;
         });
       } catch { /* chart fallbacks show an inline message */ }
-      localRoom = createQuizRoom({ quiz, code: "local", hostToken: "local" });
+      // Question-type intro cue: on unless the page sets quiz_intro_animate: false.
+      localRoom = createQuizRoom({ quiz, code: "local", hostToken: "local", introMs: quiz.settings.intro === false ? 0 : INTRO_DEFAULT_MS });
       if (localOnly) localRoom.addPlayer("local", "You", "#4f8cff", "🙂");
       applyState(localRoom.hostState());
       timers.push(setInterval(() => {
@@ -1677,7 +1928,7 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
     if (startIndex != null && stateSnapshot && stateSnapshot.phase === "lobby") {
       await command("start", { startIndex });
     }
-    return { cleanup, close: cleanup };
+    return { cleanup, close: cleanup, addHostLocalPlayer };
   }
 
   function closeQuizPlayer() {

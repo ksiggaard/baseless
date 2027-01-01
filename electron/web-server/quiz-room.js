@@ -15,8 +15,26 @@ export const PLAYER_COLORS = ["#4f8cff", "#4fb286", "#e6a23c", "#e05d6f", "#c07b
 export const DEFAULT_PLAYER_COLOR = PLAYER_COLORS[0];
 export const DEFAULT_PLAYER_EMOJI = "🙂";
 
-export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "", now = () => Date.now(), random = Math.random }) {
+export const INTRO_MIN_MS = 250;
+// Question-type intro card duration: long enough to read the type announcement
+// (badge pop + title + hint + exit animation) before the question starts.
+export const INTRO_DEFAULT_MS = 2200;
+
+export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "", now = () => Date.now(), random = Math.random, introMs = undefined }) {
   const settings = { ...(quiz?.settings || {}) };
+  // Question-type intro cue: a short "Single answer / Multiple answers /
+  // Closest number" transition that plays *before* a question starts. Enabled
+  // via the page setting `quiz_intro_animate` (settings.intro) or an explicit
+  // `introMs` option. While the cue runs the options are withheld, the clock
+  // is not running yet: the question timer (and any answer delay) starts only
+  // when the intro finishes. Bare rooms without `introMs` and with the page
+  // setting off produce no cue at all.
+  const explicitIntro = introMs === undefined ? null : Number(introMs);
+  // Only an explicit `introMs` turns the cue on (the server and the local
+  // desktop room pass it from the page's `quiz_intro_animate` setting); rooms
+  // created without it keep the old immediate-start behaviour.
+  const introEnabled = explicitIntro !== null && Number.isFinite(explicitIntro) && explicitIntro > 0;
+  const introDuration = Math.max(INTRO_MIN_MS, Number.isFinite(explicitIntro) ? explicitIntro : INTRO_DEFAULT_MS);
   const joinPasscode = String(passcode || "").trim().toUpperCase();
   const valid = (Array.isArray(quiz?.questions) ? quiz.questions : []).filter((q) => q && q.valid !== false);
   const baseQuestions = valid.map((q) => ({
@@ -38,6 +56,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
   let optionsReady = true;
   let waitingForVideo = false;
   let videoDone = true;
+  let introUntil = null;
   let roundAutoResumeAt = null;
   let pendingRoundQuestion = null;
 
@@ -53,6 +72,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       id: q.id,
       index: questionIndex,
       type: q.type,
+      kind: isNumber ? "number" : q.type === "multiple" ? "multiple" : "single",
       promptText: q.promptText,
       // Headline + following paragraphs, so host and phones style the first
       // prompt block as the headline and the rest as smaller body text.
@@ -113,6 +133,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       shownAt = at;
       optionsReady = false;
       waitingForVideo = false;
+      introUntil = null;
       startedAt = null;
       deadlineAt = null;
       optionsAvailableAt = null;
@@ -136,17 +157,29 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     const delayMs = Math.max(0, Number(q && q.answerDelay) || 0) * 1000;
     waitingForVideo = hasYouTubeMedia(q);
     videoDone = !waitingForVideo;
-    optionsReady = !waitingForVideo && delayMs <= 0;
-    optionsAvailableAt = optionsReady ? at : (delayMs > 0 ? at + delayMs : null);
-    if (optionsReady) {
-      startedAt = at;
-      deadlineAt = q && q.timeLimit > 0 ? at + q.timeLimit * 1000 : null;
-    } else if (!waitingForVideo) {
-      startedAt = optionsAvailableAt;
-      deadlineAt = q && q.timeLimit > 0 ? optionsAvailableAt + q.timeLimit * 1000 : null;
-    } else {
+    // Intro cue first: the question is on screen, but the options are withheld
+    // and the timer has not started. Everything else is measured from when the
+    // intro finishes.
+    if (introEnabled) {
+      introUntil = at + introDuration;
+      optionsReady = false;
+      optionsAvailableAt = null;
       startedAt = null;
       deadlineAt = null;
+    } else {
+      introUntil = null;
+      optionsReady = !waitingForVideo && delayMs <= 0;
+      optionsAvailableAt = optionsReady ? at : (delayMs > 0 ? at + delayMs : null);
+      if (optionsReady) {
+        startedAt = at;
+        deadlineAt = q && q.timeLimit > 0 ? at + q.timeLimit * 1000 : null;
+      } else if (!waitingForVideo) {
+        startedAt = optionsAvailableAt;
+        deadlineAt = q && q.timeLimit > 0 ? optionsAvailableAt + q.timeLimit * 1000 : null;
+      } else {
+        startedAt = null;
+        deadlineAt = null;
+      }
     }
     resultsAt = null;
     autoAdvanceAt = null;
@@ -154,6 +187,26 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     roundAutoResumeAt = null;
     pendingRoundQuestion = null;
     bump();
+  }
+
+  /** The intro card finished: now the question really starts. A video wait
+   *  still holds the options; otherwise the answer delay (if any) runs from
+   *  here and the timer starts when the options open. */
+  function finishIntro(at) {
+    introUntil = null;
+    const q = currentQuestion();
+    if (waitingForVideo) {
+      optionsReady = false;
+      optionsAvailableAt = null;
+      startedAt = null;
+      deadlineAt = null;
+      return;
+    }
+    const delayMs = Math.max(0, Number(q && q.answerDelay) || 0) * 1000;
+    optionsReady = delayMs <= 0;
+    optionsAvailableAt = optionsReady ? at : at + delayMs;
+    startedAt = optionsAvailableAt;
+    deadlineAt = q && q.timeLimit > 0 ? optionsAvailableAt + q.timeLimit * 1000 : null;
   }
 
   function finishVideo(at = now(), { skipWait = false } = {}) {
@@ -165,6 +218,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     if (optionsReady) return false;
     waitingForVideo = false;
     videoDone = true;
+    introUntil = null;
     const q = currentQuestion();
     optionsAvailableAt = at;
     optionsReady = true;
@@ -370,7 +424,12 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     }
     if (phase === "question") {
       let changed = false;
-      if (!optionsReady && videoDone && optionsAvailableAt != null && at >= optionsAvailableAt) {
+      if (introUntil != null && at >= introUntil) {
+        finishIntro(at);
+        bump();
+        changed = true;
+      }
+      if (introUntil == null && !optionsReady && videoDone && optionsAvailableAt != null && at >= optionsAvailableAt) {
         optionsReady = true;
         if (startedAt == null) {
           const q = currentQuestion();
@@ -449,6 +508,53 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
     };
   }
 
+  /** Per-question summary shown on the results screen: the correct answer,
+   *  how the answers were distributed and which player (colour/emoji) chose
+   *  each option. Host and phones both read this. */
+  function questionSummary(q) {
+    if (!q) return null;
+    if (q.type === "number") {
+      const nr = numberResults(q);
+      return {
+        kind: "number",
+        target: nr.target,
+        unit: nr.unit,
+        step: nr.step,
+        thousands: nr.thousands,
+        decimals: nr.decimals,
+        scoring: nr.scoring,
+        winnerIds: nr.winnerIds,
+        results: (nr.results || []).map((r) => {
+          const p = players.get(String(r.id));
+          return { id: r.id, name: r.name, color: p ? p.color : "", emoji: p ? p.emoji : "", value: r.value, distance: r.distance, winner: r.winner, points: r.points };
+        }),
+        totalAnswered: (nr.results || []).length,
+        playerCount: players.size,
+      };
+    }
+    const options = q.options.map((o) => ({ id: o.id, text: o.text, correct: !!o.correct, count: 0, players: [] }));
+    const byId = new Map(options.map((o) => [o.id, o]));
+    let totalAnswered = 0;
+    for (const p of players.values()) {
+      const a = p.answers.get(q.id);
+      if (!a) continue;
+      totalAnswered++;
+      for (const id of a.optionIds) {
+        const o = byId.get(id);
+        if (!o) continue;
+        o.count++;
+        o.players.push({ id: p.id, name: p.name, color: p.color, emoji: p.emoji });
+      }
+    }
+    return {
+      kind: "options",
+      correctIds: q.options.filter((o) => o.correct).map((o) => o.id),
+      options,
+      totalAnswered,
+      playerCount: players.size,
+    };
+  }
+
   function questionResults(q) {
     const counts = {};
     for (const o of q.options) counts[o.id] = 0;
@@ -488,6 +594,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
       startedAt,
       optionsAvailableAt,
       optionsReady,
+      introUntil,
       round: roundInfo(),
       roundAutoResumeAt,
       waitingForVideo,
@@ -500,6 +607,7 @@ export function createQuizRoom({ quiz, code = "", hostToken = "", passcode = "",
         correctIds: q.type === "number" ? undefined : q.options.filter((o) => o.correct).map((o) => o.id),
         results: q.type === "number" ? undefined : questionResults(q),
         numberResults: q.type === "number" ? numberResults(q) : undefined,
+        questionSummary: questionSummary(q),
         leaderboard: leaderboard(),
       } : {}),
     };

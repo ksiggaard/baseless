@@ -101,6 +101,128 @@
     return wrap;
   }
 
+  // Question-type intro transition: mirrors the host — announces Single answer
+  // / Multiple answers / Closest number before the question starts. Rendered
+  // while state.introUntil is in the future.
+  function introActive(s) {
+    return !!(s && s.phase === "question" && s.question && Number.isFinite(Number(s.introUntil)) && Number(s.introUntil) > nowMs());
+  }
+  function introMeta(q) {
+    const kind = !q ? "" : q.type === "number" ? "number" : q.type === "multiple" ? "multiple" : "single";
+    if (kind === "number") return { kind, icon: "🎯", title: "Closest number", hint: "How close can you get? The closest guess wins!" };
+    if (kind === "multiple") return { kind, icon: "✅", title: "Multiple answers", hint: "Select every correct answer — more than one may apply." };
+    return { kind: "single", icon: "☝️", title: "Single answer", hint: "Choose exactly one answer." };
+  }
+  let introShownFor = "";
+  let introTimers = [];
+  function clearIntro() {
+    for (const t of introTimers) { clearTimeout(t); clearInterval(t); }
+    introTimers = [];
+    const layer = $("quiz-intro");
+    if (layer) { layer.hidden = true; layer.replaceChildren(); layer.className = "quiz-intro"; }
+    introShownFor = "";
+  }
+  function paintIntro(s) {
+    const layer = $("quiz-intro");
+    if (!layer) return;
+    if (!introActive(s)) { clearIntro(); return; }
+    const q = s.question;
+    const key = `${s.questionIndex}:${q.id}`;
+    if (key === introShownFor) return;
+    clearIntro();
+    introShownFor = key;
+    const meta = introMeta(q);
+    const remain = Math.max(0, Number(s.introUntil) - nowMs());
+    const leaveMs = Math.min(420, Math.max(120, Math.round(remain * 0.35)));
+    const outAt = Math.max(0, remain - leaveMs);
+    const card = document.createElement("div");
+    card.className = `quiz-intro-card quiz-intro-${meta.kind}`;
+    card.setAttribute("role", "status");
+    const kicker = document.createElement("div"); kicker.className = "quiz-intro-kicker"; kicker.textContent = `Question ${s.questionIndex + 1} of ${s.totalQuestions}`;
+    const icon = document.createElement("div"); icon.className = "quiz-intro-icon"; icon.setAttribute("aria-hidden", "true"); icon.textContent = meta.icon;
+    const title = document.createElement("div"); title.className = "quiz-intro-title"; title.textContent = meta.title;
+    const hint = document.createElement("div"); hint.className = "quiz-intro-hint"; hint.textContent = meta.hint;
+    card.append(kicker, icon, title, hint);
+    layer.replaceChildren(card);
+    layer.hidden = false;
+    layer.style.setProperty("--quiz-intro-leave-ms", `${leaveMs}ms`);
+    layer.classList.remove("quiz-intro-visible", "quiz-intro-leaving");
+    void layer.offsetWidth;
+    layer.classList.add("quiz-intro-visible");
+    introTimers.push(setTimeout(() => {
+      layer.classList.add("quiz-intro-leaving");
+      introTimers.push(setTimeout(() => {
+        layer.hidden = true; layer.className = "quiz-intro"; layer.replaceChildren(); introShownFor = "";
+        if (state && state.phase === "question") { lastViewKey = ""; render(); }
+      }, leaveMs));
+    }, outAt));
+  }
+
+  // Finished screen podium: introduce the top 3 one by one (3rd, 2nd,
+  // winner), then show the rest of the players with their points.
+  function podiumPartsPhone(standings) {
+    const list = Array.isArray(standings) ? standings : [];
+    const steps = [
+      list[2] ? { row: list[2], medal: "🥉", label: "3rd place" } : null,
+      list[1] ? { row: list[1], medal: "🥈", label: "2nd place" } : null,
+      list[0] ? { row: list[0], medal: "🏆", label: "Winner" } : null,
+    ].filter(Boolean);
+    return { steps, rest: list.slice(3) };
+  }
+  function renderPodiumPhone(standings, hostFrag) {
+    const card = document.createElement("div"); card.className = "quiz-card-inner quiz-pop quiz-scoreboard-screen quiz-podium";
+    const kicker = document.createElement("div"); kicker.className = "quiz-kicker"; kicker.textContent = "Finished";
+    card.append(kicker);
+    if (!standings.length) {
+      const heading = document.createElement("h2"); heading.className = "quiz-prompt"; heading.textContent = "Final standings";
+      const empty = document.createElement("p"); empty.className = "quiz-muted"; empty.textContent = "No players joined this room.";
+      card.append(heading, empty);
+      return card;
+    }
+    const top = topScoreOf(standings);
+    const leaders = standings.filter((row) => isLeaderRow(row, standings));
+    const names = formatNames(leaders.map((row) => row.name));
+    const heading = document.createElement("h2"); heading.className = "quiz-prompt quiz-congrats";
+    heading.textContent = `🎉 ${leaders.length > 1 ? `It's a tie — congratulations, ${names}!` : `Congratulations, ${names}!`}`;
+    const youWon = leaders.some((row) => state.you && row.id === state.you.id);
+    const line = document.createElement("p"); line.className = "quiz-muted quiz-winner-line";
+    line.textContent = top > 0
+      ? (leaders.length > 1 ? `They tied with ${top} point${top === 1 ? "" : "s"}.` : `${youWon ? "You won" : `${names} won`} with ${top} point${top === 1 ? "" : "s"}.`)
+      : "No points scored — thanks for playing!";
+    card.append(heading, line);
+    const { steps, rest } = podiumPartsPhone(standings);
+    const intro = document.createElement("div"); intro.className = "quiz-podium-intro";
+    const stepEls = steps.map((step, i) => {
+      const row = step.row;
+      const isWinner = i === steps.length - 1;
+      const el = document.createElement("div");
+      el.className = `quiz-podium-step quiz-podium-place-${i + 1}${isWinner ? " quiz-podium-winner" : ""}`;
+      el.dataset.playerId = row.id;
+      el.innerHTML = `<div class="quiz-podium-medal" aria-hidden="true">${isWinner && row.emoji ? escapeRichHtml(row.emoji) : step.medal}</div>` +
+        `<div class="quiz-podium-place">${escapeRichHtml(step.label)}</div>` +
+        `<div class="quiz-podium-name">${escapeRichHtml(row.name || "Player")}</div>` +
+        `<div class="quiz-podium-points">${Number(row.score) || 0} pt${Number(row.score) === 1 ? "" : "s"}</div>`;
+      return el;
+    });
+    const restList = document.createElement("div"); restList.className = "quiz-podium-rest quiz-podium-hidden";
+    const title = document.createElement("div"); title.className = "quiz-podium-rest-title"; title.textContent = rest.length ? "Everyone else" : "Final standings";
+    restList.append(title);
+    restList.append(renderLeaderboard(rest.length ? rest : standings));
+    intro.append(...stepEls);
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      stepEls.forEach((n) => n.classList.add("quiz-podium-shown"));
+      restList.classList.remove("quiz-podium-hidden");
+      restList.classList.add("quiz-podium-shown");
+    } else {
+      const stepMs = 1600;
+      stepEls.forEach((n, i) => setTimeout(() => n.classList.add("quiz-podium-shown"), i * stepMs + 250));
+      setTimeout(() => { restList.classList.remove("quiz-podium-hidden"); restList.classList.add("quiz-podium-shown"); }, stepEls.length * stepMs + 350);
+      if (hostFrag) appendConfetti(hostFrag);
+    }
+    card.append(intro, restList);
+    return card;
+  }
+
   function appendConfetti(host) {
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     const colors = ["#4f8cff", "#7fb8a0", "#f0c36d", "#ff8a8a", "#c07be0", "#3fb7c8"];
@@ -209,12 +331,14 @@
       score: (s.phase === "results" || s.phase === "finished") && s.you ? s.you.score : 0,
       correctIds: s.correctIds || null,
       results: s.results || null,
+      questionSummary: s.questionSummary || null,
       numberResults: s.numberResults || null,
       qtype: q ? q.type : "",
       leaderboard: s.leaderboard || null,
       playerCount: s.phase === "lobby" ? s.playerCount : 0,
       deadlineAt: s.phase === "question" ? s.deadlineAt : null,
       optionsReady: s.phase === "question" ? s.optionsReady !== false : true,
+      intro: introActive(s) ? 1 : 0,
       waitingForVideo: s.phase === "question" ? !!s.waitingForVideo : false,
       optionsAvailableAt: s.phase === "question" ? s.optionsAvailableAt : null,
       options: q ? (q.options || []).map((o) => o.id) : null,
@@ -320,6 +444,47 @@
     return unit ? `${text} ${unit}` : text;
   }
 
+  // Question summary on the phone results screen: correct answer + how the
+  // answers were distributed (counts + who picked what).
+  function renderQuestionSummaryPhone(sum) {
+    const opts = Array.isArray(sum && sum.options) ? sum.options : [];
+    const wrap = document.createElement("div"); wrap.className = "quiz-question-summary quiz-pop";
+    const head = document.createElement("div"); head.className = "quiz-summary-head";
+    head.textContent = `Answer summary · ${Number(sum.totalAnswered) || 0} of ${Number(sum.playerCount) || 0} answered`;
+    const correct = document.createElement("div"); correct.className = "quiz-summary-correct";
+    correct.innerHTML = `<span class="quiz-summary-correct-label">Correct answer</span><span class="quiz-summary-correct-text">${escapeRichHtml(opts.filter((o) => o.correct).map((o) => o.text).join(" · ") || "—")}</span>`;
+    wrap.append(head, correct);
+    const maxCount = Math.max(1, ...opts.map((o) => Number(o.count) || 0));
+    const list = document.createElement("div"); list.className = "quiz-summary-options";
+    for (const o of opts) {
+      const row = document.createElement("div");
+      row.className = `quiz-summary-option${o.correct ? " correct" : ""}`;
+      row.setAttribute("data-correct", o.correct ? "true" : "false");
+      const top = document.createElement("div"); top.className = "quiz-summary-row";
+      const mark = document.createElement("span"); mark.className = "quiz-summary-mark"; mark.textContent = o.correct ? "✓" : "•";
+      const text = document.createElement("span"); text.className = "quiz-summary-text"; setRichText(text, o.text);
+      const n = document.createElement("span"); n.className = "quiz-summary-n"; n.textContent = String(o.count || 0);
+      top.append(mark, text, n);
+      const bar = document.createElement("div"); bar.className = "quiz-summary-bar";
+      const fill = document.createElement("div"); fill.className = "quiz-summary-bar-fill";
+      fill.style.width = `${Math.round(((Number(o.count) || 0) / maxCount) * 100)}%`;
+      bar.append(fill);
+      row.append(top, bar);
+      if ((o.players || []).length) {
+        const pickers = document.createElement("div"); pickers.className = "quiz-summary-pickers";
+        for (const p of o.players) {
+          const chip = document.createElement("span"); chip.className = "quiz-summary-picker";
+          chip.innerHTML = `<span class="quiz-dot" style="background:${escapeRichHtml(p.color || "#4f8cff")}"></span><span class="quiz-summary-picker-emoji">${escapeRichHtml(p.emoji || "🙂")}</span><span class="quiz-summary-picker-name">${escapeRichHtml(p.name || "")}</span>`;
+          pickers.append(chip);
+        }
+        row.append(pickers);
+      }
+      list.append(row);
+    }
+    wrap.append(list);
+    return wrap;
+  }
+
   function renderNumberResultsPhone(nr) {
     const wrap = document.createElement("div"); wrap.className = "quiz-number-results quiz-pop";
     const unit = String(nr.unit || "");
@@ -394,6 +559,12 @@
       display = document.createElement("div"); display.className = "quiz-number-value";
       display.setAttribute("aria-live", "polite");
     }
+    // Write the current guess to the big value display: inputs hold a value
+    // property, the stepper display is a div so it needs textContent.
+    const renderValue = () => {
+      if (isSlider) { if (document.activeElement !== display) display.value = String(numberValue); }
+      else display.textContent = String(numberValue);
+    };
     let slider = null;
     if (isSlider) {
       slider = document.createElement("input"); slider.type = "range"; slider.className = "quiz-number-slider";
@@ -403,14 +574,15 @@
     }
     const syncSubmit = () => { const submit = document.querySelector(".quiz-submit"); if (submit) submit.disabled = answered || remainingMs() === 0 || !Number.isFinite(Number(numberValue)); };
     const sync = () => {
-      if (document.activeElement !== display) display.value = String(numberValue);
+      renderValue();
       if (slider) slider.value = String(Math.max(Number(slider.min), Math.min(Number(slider.max), Number(numberValue))));
       syncSubmit();
     };
+    renderValue();
     if (slider) {
       slider.addEventListener("input", () => {
         numberValue = clamp(Number(slider.value));
-        if (document.activeElement !== display) display.value = String(numberValue);
+        renderValue();
         syncSubmit();
         popNumber(display);
       });
@@ -450,9 +622,15 @@
     try { node.classList.remove("quiz-number-pop"); void node.offsetWidth; node.classList.add("quiz-number-pop"); } catch { /* ignore */ }
   }
 
+  function clearNumberView() {
+    document.body.classList.remove("quiz-slider-view");
+  }
+
   function render() {
     if (!state) return;
     const phase = state.phase;
+    if (phase !== "question" || !introActive(state)) clearIntro();
+    if (phase !== "question" || !state.question || state.question.type !== "number" || state.question.input !== "slider") clearNumberView();
     $("quiz-progress").textContent = phase === "question" ? `Question ${state.questionIndex + 1} / ${state.totalQuestions}` : phase === "lobby" ? "Lobby" : phase === "finished" ? "Finished" : "Results";
     const stage = $("quiz-stage");
     const frag = document.createDocumentFragment();
@@ -510,6 +688,18 @@
       for (const para of parts.rest || []) {
         const pEl = document.createElement("p"); pEl.className = "quiz-prompt-paragraph";
         setRichText(pEl, para); card.append(pEl);
+      }
+      const intro = introActive(state);
+      paintIntro(state);
+      if (intro) {
+        // The transition card is the focus; show the prompt only behind it and
+        // return — the view key flips when introUntil passes so the options
+        // build normally (or the delay countdown shows).
+        card.append(expectation);
+        frag.append(card);
+        stage.replaceChildren(frag);
+        if (connection) setStatus(connection, connection === "Connected" ? "ok" : "");
+        return;
       }
       card.append(expectation);
       const delayPending = state.optionsReady === false;
@@ -588,6 +778,7 @@
       kicker.textContent = `Question ${state.questionIndex + 1} / ${state.totalQuestions} · Scoreboard`;
       const heading = document.createElement("h2"); heading.className = "quiz-prompt"; heading.textContent = "Scoreboard";
       card.append(kicker, heading);
+      if (state.questionSummary && state.questionSummary.kind === "options") card.append(renderQuestionSummaryPhone(state.questionSummary));
       if (state.numberResults) card.append(renderNumberResultsPhone(state.numberResults));
       const scoreRow = document.createElement("div"); scoreRow.className = "quiz-score-row";
       const s1 = document.createElement("div"); s1.className = "quiz-stat"; s1.innerHTML = `<strong>${state.you.score}</strong><span>Your score</span>`;
@@ -598,25 +789,7 @@
       frag.append(card);
     } else if (phase === "finished") {
       const standings = Array.isArray(state.leaderboard) ? state.leaderboard : [];
-      const top = topScoreOf(standings);
-      const leaders = standings.filter((row) => isLeaderRow(row, standings));
-      const names = formatNames(leaders.map((row) => row.name));
-      const card = document.createElement("div"); card.className = "quiz-card-inner quiz-pop quiz-scoreboard-screen";
-      const kicker = document.createElement("div"); kicker.className = "quiz-kicker"; kicker.textContent = "Finished";
-      if (standings.length) {
-        const heading = document.createElement("h2"); heading.className = "quiz-prompt quiz-congrats";
-        heading.textContent = `🎉 ${leaders.length > 1 ? `It's a tie — congratulations, ${names}!` : `Congratulations, ${names}!`}`;
-        const youWon = leaders.some((row) => state.you && row.id === state.you.id);
-        const line = document.createElement("p"); line.className = "quiz-muted quiz-winner-line";
-        line.textContent = top > 0
-          ? (leaders.length > 1 ? `They tied with ${top} point${top === 1 ? "" : "s"}.` : `${youWon ? "You won" : `${names} won`} with ${top} point${top === 1 ? "" : "s"}.`)
-          : "No points scored — thanks for playing!";
-        card.append(kicker, heading, line, renderLeaderboard(standings));
-      } else {
-        const heading = document.createElement("h2"); heading.className = "quiz-prompt"; heading.textContent = "Final standings";
-        const empty = document.createElement("p"); empty.className = "quiz-muted"; empty.textContent = "No players joined this room.";
-        card.append(kicker, heading, empty);
-      }
+      const card = renderPodiumPhone(standings, frag);
       frag.append(card);
       appendConfetti(frag);
     }
@@ -705,10 +878,9 @@
   async function join(ev) {
     ev.preventDefault();
     const name = $("quiz-name").value.trim();
-    const password = $("quiz-password").value;
     const passcode = $("quiz-passcode").value.trim();
     $("quiz-join-error").textContent = "";
-    const r = await api("/api/join", { method: "POST", body: { token, name, password, passcode, color: playerColor, emoji: playerEmoji } });
+    const r = await api("/api/join", { method: "POST", body: { token, name, passcode, color: playerColor, emoji: playerEmoji } });
     if (!r.ok) { $("quiz-join-error").textContent = r.error || "Could not join"; return; }
     csrf = r.csrf; $("quiz-join").hidden = true; $("quiz-play").hidden = false;
     connectEvents();
@@ -718,7 +890,7 @@
 
   async function leave() {
     await api("/api/logout", { method: "POST", body: {} });
-    csrf = ""; state = null;
+    csrf = ""; state = null; clearIntro();
     if (events) { events.close(); events = null; }
     $("quiz-play").hidden = true; $("quiz-join").hidden = false;
     $("quiz-join-error").textContent = "You left the quiz.";
@@ -738,8 +910,28 @@
   let emojiList = EMOJIS.slice();
   const emojiGrid = $("quiz-emoji");
   const emojiSearch = $("quiz-emoji-search");
+  const emojiBtn = $("quiz-emoji-btn");
+  const emojiCurrent = $("quiz-emoji-current");
+  const emojiPicker = $("quiz-emoji-picker");
+  function paintEmojiButton() { if (emojiCurrent) emojiCurrent.textContent = playerEmoji || "🙂"; }
+  function openEmojiPicker() {
+    if (!emojiPicker) return;
+    emojiPicker.hidden = false;
+    emojiBtn?.setAttribute("aria-expanded", "true");
+    paintEmojiGrid();
+    setTimeout(() => { try { emojiSearch?.focus({ preventScroll: true }); } catch { /* ignore */ } }, 30);
+  }
+  function closeEmojiPicker() {
+    if (!emojiPicker || emojiPicker.hidden) return;
+    emojiPicker.hidden = true;
+    emojiBtn?.setAttribute("aria-expanded", "false");
+  }
+  emojiBtn?.addEventListener("click", () => { if (emojiPicker?.hidden === false) closeEmojiPicker(); else openEmojiPicker(); });
+  $("quiz-emoji-close")?.addEventListener("click", closeEmojiPicker);
+  emojiPicker?.addEventListener("click", (ev) => { if (ev.target === emojiPicker) closeEmojiPicker(); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && emojiPicker && !emojiPicker.hidden) { ev.stopPropagation(); closeEmojiPicker(); } });
   function paintEmojiGrid() {
-    renderProfile(emojiGrid, emojiList, playerEmoji, (v) => { playerEmoji = v; }, (e) => {
+    renderProfile(emojiGrid, emojiList, playerEmoji, (v) => { playerEmoji = v; paintEmojiButton(); closeEmojiPicker(); }, (e) => {
       const b = document.createElement("button"); b.textContent = e;
       const kws = allEmojiKeywords && allEmojiKeywords[e];
       if (kws) b.title = kws.slice(0, 4).join(", ");
@@ -747,6 +939,7 @@
     });
   }
   paintEmojiGrid();
+  paintEmojiButton();
   const loadAllEmojis = async () => {
     if (allEmojiKeywords) return allEmojiKeywords;
     try {
@@ -794,6 +987,8 @@
     if (!state) return;
     updateAutoProgress();
     if (state.phase !== "question") return;
+    if (introActive(state)) return;
+    if (lastViewKey && lastViewKey.includes('"intro":1')) { lastViewKey = ""; render(); return; }
     if (state.optionsReady === false) updateDelayCountdown();
     else renderTimer($("quiz-stage"));
   }, 100);
@@ -812,12 +1007,6 @@
         phase: "lobby",
         question: null,
       });
-    }
-    if (info.ok && info.passwordSet) {
-      $("quiz-password-row").hidden = false;
-      $("quiz-password-label").textContent = "Sharing password (set by host)";
-    } else {
-      $("quiz-password-row").hidden = true;
     }
     const session = await api("/api/session");
     if (session.ok) {
