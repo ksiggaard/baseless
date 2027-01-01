@@ -196,3 +196,4 @@ status line.
 | [0163](0163-box-editor-controls-and-paste-containers.md) | Editor **Box ▸** menu (wrap/unwrap, variants, title) via `box-model.js`; markdown paste keeps `:::` container metadata; Cards grouping rule documented | accepted |
 | [0164](0164-slide-syntax-help-popover.md) | Slide preview header **?** button opens a slide syntax help popover (dividers, steps, boxes, columns, nesting, Cards rule, example) from `slide-help-model.js` | accepted |
 | [0165](0165-typed-container-markdown-in-editor.md) | Typed `::: box` / `::: columns` lines in the editor convert into containers at the closing `:::` line; wrapping a list item boxes the whole list; help popover is wide + two columns | accepted |
+| [0166](0166-container-rows-use-real-blocks.md) | Column cells and boxes render from the real block objects (edits persist, `+`/Enter keep the block in the container, no merges across cells); preview stays on the right slide | accepted |

@@ -643,10 +643,28 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
     }
   }
 
+  /** Copy the container placement of `from` (column row / box) onto `to` so a
+   *  new block inserted below a block inside a column or box stays in it. */
+  function inheritContainerFields(to: any, from: any) {
+    if (!to || !from) return;
+    if ((from.columns || 0) >= 2) {
+      to.columns = from.columns;
+      to.column = from.column || 0;
+      if (from.column_group) to.column_group = from.column_group;
+      if ((from.column_weight || 1) > 1) to.column_weight = from.column_weight;
+    }
+    if (from.box_group) {
+      to.box_group = from.box_group;
+      to.box_variant = from.box_variant;
+      to.box_title = from.box_title;
+    }
+  }
+
   function insertBlockBelow(block: any, blocks: any) {
     const idx = blocks.indexOf(block);
     const nb = newBlock("paragraph", "");
     nb.__uid = blockEditorData().__uid.next++;
+    inheritContainerFields(nb, block);
     blocks.splice(idx + 1, 0, nb);
     blocksCommit();
     if (insertBlockRowInPlace(block, nb, blocks)) {
@@ -1019,7 +1037,7 @@ export function createBlockControlsFeature(ctx: BlockControlsContext) {
     closeBlockMenu, blockMenuGroup, renderBlockMenu, turnBlockInto, indentBlock, outdentBlock,
     setActiveBlock, refreshNumberedMarkers, replaceBlockRowInPlace, insertBlockRowInPlace,
     setSpoilerRevealed, appendBlockRowToEditor, appendNewSlideToEditor, insertBlockBelow,
-    renderCodeBlock, onCodeKeydown, newColumnGroupId, columnRowOf, newEmptyBlock,
+    renderCodeBlock, onCodeKeydown, newColumnGroupId, columnRowOf, newEmptyBlock, inheritContainerFields,
     getBlockMenu: () => blockMenu, setBlockMenu: (value: any) => { blockMenu = value; },
   };
 }
