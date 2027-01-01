@@ -44,7 +44,14 @@ You can use property names directly, or `prop("Property name")` when a name cont
 - **Lists**: `length`, `first`, `last`, `map`, `filter`, `sort`, `unique`
 - **Dates**: `today()`, `now()`, `parseDate`, `formatDate`, `dateAdd`, `dateBetween`
 
-Formulas can follow relations too: `prop("Lead").first()` gives the first linked page, and `prop("Tasks").filter(not current.Done)` gives the open tasks. Results that are page links show as read-only chips you can click. Formulas can be used in filters and sorts like any other column.
+- **More logic**: `ifs(...)`, `let(name, value, expr)`, `empty`, `length`, the ternary `condition ? a : b`
+- **More math**: `median`, `sqrt`, `ln`, `log10`, `pow`, `sign`, `pi()`, `e()`
+- **More text**: `test` and `match` (regex), `replaceAll`, `split`, `repeat`, `name`, `email`, `id(page)`
+- **More lists**: `slice`, `concat`, `reverse`, `flat`, `at`, `includes`, `some`, `every`, `find`
+- **Dates**: date arithmetic with `+`/`-` in days, `dateSubtract`, date parts `year`, `month`, `day`, `hour`, `minute`
+- **Styled text**: `style(value, "bold", "red_background")` renders bold or coloured text in tables and callouts
+
+Formulas can follow relations too: `prop("Lead").first()` gives the first linked page, `prop("Tasks").filter(not current.Done)` gives the open tasks, and `map(Tasks, current.Points)` collects one value from each. Callbacks use `current` for the item being visited. Results that are page links show as read-only chips you can click. Formulas can be used in filters and sorts like any other column. Divide by zero shows an error rather than crashing; empty sums and averages show blank.
 
 When the optional AI assistant is on, the formula editor includes an **AI assist** box: describe what you want to calculate and click **Write with AI** to draft the expression for review.
 

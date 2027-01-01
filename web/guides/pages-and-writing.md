@@ -1,6 +1,6 @@
 ---
 title: Pages & writing
-order: 2
+order: 13
 summary: Make notes that look good — headings, lists, images, drawings, slides, math, and a tidy page tree.
 image: app-blocks
 ---
@@ -20,15 +20,15 @@ Pages are where you write: a quick note, a long document, a meeting record, a ch
 
 A page is a stack of blocks. Press `/` on an empty line to insert one, or use the handle to the left of any block to turn it into something else, drag it, duplicate it or delete it.
 
-- **Text blocks** — headings, paragraphs, bulleted and numbered lists, checkboxes, quotes and callouts.
+- **Text blocks** — headings, paragraphs, bulleted and numbered lists, checkboxes, quotes and spoilers. **Types** of block are explained on the **Block types** page. See **Block types** for the full list.
 - **Tables** — simple grids with rows and columns.
 - **Code blocks** with syntax highlighting.
 - **Images, video and audio** — paste, drop or use `/image`; new pictures are resized to 4K and saved as compact WebP files.
-- **Drawings** — sketch freehand on an inline canvas.
+- **Drawings** — sketch freehand shapes, arrows and text on an inline canvas; see **Block types**.
 - **Diagrams** (Mermaid) — write a short description and Baseless renders the flowchart or graph.
 - **Math** — LaTeX formulas and a graphing calculator.
 - **Charts and summaries** — live charts, metric summaries and sparklines computed from your databases.
-- **Buttons** — interactive flows that create pages, set values or ask questions.
+- **Buttons** — interactive flows that create pages, set values or ask questions; see **Databases & views**.
 - **Page links** — type `[[` to link to another page as a card; clicking it opens that page.
 
 ## Formatting text
@@ -39,8 +39,8 @@ Select text to open the formatting bar for **bold**, *italic*, underline, strike
 
 - **Covers and icons** — give pages a cover image and an icon (Tabler icons, emoji or an uploaded image).
 - **Page layout** — choose width, density, font and whether a table of contents is shown.
-- **Slides** — turn a page into presentation slides with `---` between them and present it full screen.
-- **Quizzes** — build live quiz pages that people can play from their phone; see **Sharing & AI**. 
+- **Slides** — turn a page into presentation slides with `---` between them and present full screen; see **Slides & presentations**.
+- **Quizzes** — build live quiz pages that people can play from their phone; see **Quizzes**.
 - **The desktop app's own Documentation** — open the **Documentation** workspace from the workspace menu for the full, searchable reference.
 
 ## Exporting and printing

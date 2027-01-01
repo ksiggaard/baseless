@@ -1,6 +1,6 @@
 ---
 title: Advanced reference
-order: 9
+order: 20
 summary: You don't need any of this to use Baseless. For the curious — where your files live, how to back up by hand, and how to automate Baseless from scripts.
 ---
 # Advanced reference
