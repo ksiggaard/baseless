@@ -15,7 +15,7 @@ Non-negotiables:
   a ruling instead of quietly coding around it.
 - **Verify before claiming done**: `cargo test --manifest-path core/Cargo.toml`,
   `npm run test:ts`, `npm run typecheck`, and run the app when touching
-  protocol/UI (`BASELESS_ROOT=$(pwd)/samples/acme npm start -- --prod`).
+  protocol/UI (`BASELESS_ROOT=$(pwd)/dev-workspace npm start -- --prod`).
 - **Bundled guide**: `docs/guide/` is the in-app read-only documentation
   workspace. Any change to protocol commands, file formats, locking/read-only
   rules or user-facing features must update it in the same change

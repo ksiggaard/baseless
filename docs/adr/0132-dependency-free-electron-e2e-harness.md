@@ -1,6 +1,6 @@
 # ADR-0132: Dependency-free Electron E2E harness over CDP
 
-- **Status:** accepted
+- **Status:** accepted (sample-workspace source superseded by ADR-0152: E2E copies `dev-workspace/`)
 - **Date:** 2026-12-30
 - **Deciders:** Kasper (project owner), implementation agent
 

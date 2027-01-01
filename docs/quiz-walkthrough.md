@@ -7,8 +7,8 @@ feedback as you go.
 ## Run
 
 ```bash
-# One command: launches the app with remote debugging on samples/acme (CDP 9333)
-# and walks the first quiz in the sample workspace, pausing after each stage.
+# One command: launches the app with remote debugging on dev-workspace (CDP 9333)
+# and walks the first quiz in the dev workspace, pausing after each stage.
 node scripts/quiz-walkthrough.mjs
 
 # Pick a quiz, two simulated phones (headless Chromium), and also show the
@@ -56,7 +56,7 @@ Stages:
 | Flag | Meaning |
 |---|---|
 | `--quiz "<title>"` | Which quiz page to open (default: first quiz in the workspace) |
-| `--workspace <dir>` | Workspace to launch (default `samples/acme`) |
+| `--workspace <dir>` | Workspace to launch (default `dev-workspace`) |
 | `--port <n>` | CDP port (default `9333`) |
 | `--attach` | Attach to an app already started with `--remote-debugging-port=<n>` instead of launching one |
 | `--players <n>` | External phone clients to spawn (default 1; 0 = none) |
@@ -66,7 +66,7 @@ Stages:
 | `--no-pause` | Run through without waiting for Enter (closes the app afterwards) |
 
 To drive your own running app instead of launching one: start it with
-`BASELESS_ROOT=$(pwd)/samples/acme npm start -- --prod --remote-debugging-port=9333`
+`BASELESS_ROOT=$(pwd)/dev-workspace npm start -- --prod --remote-debugging-port=9333`
 and run `node scripts/quiz-walkthrough.mjs --attach`.
 
 ## What it is not

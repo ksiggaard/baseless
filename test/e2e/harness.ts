@@ -46,9 +46,10 @@ export function freshWorkspace(name = "E2E Workspace"): string {
   return dir;
 }
 
+/** Copy the committed `dev-workspace/` showcase into a temp dir for a test run. */
 export function sampleWorkspace(): string {
   const dir = mkdtempSync(join(tmpdir(), "baseless-e2e-sample-"));
-  cpSync(join(repoRoot, "samples", "acme"), dir, { recursive: true });
+  cpSync(join(repoRoot, "dev-workspace"), dir, { recursive: true });
   return dir;
 }
 

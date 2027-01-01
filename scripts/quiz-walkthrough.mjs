@@ -7,7 +7,7 @@
 // in a headless Chromium ("external client") that joins the LAN room and
 // answers, so the full host + phone loop can be reviewed.
 //
-// Quick start (one command, launches the app on the sample workspace):
+// Quick start (one command, launches the app on the dev workspace):
 //   node scripts/quiz-walkthrough.mjs
 //   node scripts/quiz-walkthrough.mjs --quiz "Musikquiz 2022–2026" --players 2
 //   node scripts/quiz-walkthrough.mjs --port 9333          # attach to your own CDP app
@@ -17,7 +17,7 @@
 //   --port <n>            CDP port (default 9333). Without --attach the script
 //                         launches the app itself with --remote-debugging-port.
 //   --attach              Do not launch the app; attach to the given --port.
-//   --workspace <dir>     Workspace to launch (default samples/acme).
+//   --workspace <dir>     Workspace to launch (default dev-workspace).
 //   --quiz <title>        Quiz page title (default: first quiz found).
 //   --players <n>         External phone clients to spawn (default 1; 0 = none).
 //   --answer <auto|hold>  Phone clients answer automatically (auto, default)
@@ -50,7 +50,7 @@ function opt(name, dflt) {
 const flag = (name) => args.includes(`--${name}`);
 const port = Number(opt("port", 9333));
 const attach = flag("attach");
-const workspace = String(opt("workspace", join(repoRoot, "samples", "acme")));
+const workspace = String(opt("workspace", join(repoRoot, "dev-workspace")));
 const quizTitle = String(opt("quiz", ""));
 const playerCount = Math.max(0, Number(opt("players", 1)));
 const answerMode = String(opt("answer", "auto"));

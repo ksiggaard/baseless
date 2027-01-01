@@ -17,7 +17,7 @@ libraries and external services it borrows and their licences.
 core/      Rust core: reducer, SQLite materializer, NDJSON protocol server (the load-bearing asset)
 electron/  Shell: main process spawns the core, preload bridge, renderer UI
 src/       TS conformance oracle (reducer) — not production code
-samples/   acme workspace: log/ segments + docs/*.md to open in the app
+dev-workspace/  generated showcase workspace (every feature) + generator under scripts/dev-workspace/
 test/      TS conformance tests
 ```
 
@@ -27,8 +27,8 @@ test/      TS conformance tests
 # 1. build the core (release binary)
 cargo build --release --manifest-path core/Cargo.toml
 
-# 2. open the sample workspace (or point BASELESS_ROOT at any folder)
-BASELESS_ROOT=$(pwd)/samples/acme npm start
+# 2. open the dev workspace (or point BASELESS_ROOT at any folder)
+BASELESS_ROOT=$(pwd)/dev-workspace npm start
 ```
 
 `npm start` is a **dev launcher** (`scripts/launch.mjs`): it selects the X11

@@ -5,6 +5,3 @@ electron/renderer/features/*.js
 dist/
 core/target/
 .baseless/
-samples/*/workspace.json
-samples/*/local/
-samples/acme/
