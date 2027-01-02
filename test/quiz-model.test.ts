@@ -458,6 +458,37 @@ test("checkQuizPage verifies quiz structure and reports per-question results", (
   assert.equal(emptyPrompt.valid, true);
   assert.ok(emptyPrompt.warnings.some((w: string) => /prompt or media is empty/i.test(w)));
   assert.equal(emptyPrompt.ready, false);
+
+  // Date questions: check_quiz reports the parsed target date (never "NaN"),
+  // and flags a date answer that cannot be parsed as an error.
+  const datePage: any = checkQuizPage({
+    properties: { page_type: "quiz" },
+    blocks: [
+      h("When did the Berlin Wall fall?"),
+      quizBlock({ type: "date", precision: "year", answer: "1989" }),
+      div(),
+      h("Pick a decade"),
+      quizBlock({ type: "date", precision: "decade", answer: "1960s" }),
+      div(),
+      h("Which month?"),
+      quizBlock({ type: "date", precision: "month", answer: "1969-07" }),
+      div(),
+      h("Which century?"),
+      quizBlock({ type: "date", precision: "century", answer: "1400s" }),
+      div(),
+      h("Broken date"),
+      quizBlock({ type: "date", precision: "year", answer: "sometime" }),
+    ],
+  });
+  assert.equal(datePage.questions[0].valid, true, datePage.questions[0].error);
+  assert.equal(datePage.questions[0].answer, "1989");
+  assert.equal(datePage.questions[1].answer, "1960s");
+  assert.equal(datePage.questions[2].answer, "1969-07");
+  assert.equal(datePage.questions[3].answer, "1400s");
+  for (const q of datePage.questions) assert.doesNotMatch(String(q.answer), /NaN/);
+  assert.equal(datePage.valid, false, "an unparsable date answer is an error");
+  assert.ok(datePage.errors.some((e: string) => /question 5.*valid answer date/i.test(e)), datePage.errors.join("\n"));
+  assert.equal(datePage.questions[4].valid, false);
 });
 
 

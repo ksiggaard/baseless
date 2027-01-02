@@ -97,7 +97,7 @@ export interface QuizQuestion {
   error: string;
 }
 export interface ParsedQuiz { settings: QuizPageSettings; questions: QuizQuestion[]; rounds: QuizRound[]; errors: string[]; warnings: string[] }
-export interface QuizCheckQuestion { number: number; index: number; id: string; type: "single" | "multiple" | "number" | "ordering" | "date" | "memory"; askType?: string; showTime?: number; show?: string; showMediaTypes?: string[]; prompt: string; mediaTypes: string[]; options: { text: string; correct: boolean }[]; correctCount: number; answer?: number | null; unit?: string; step?: number; min?: number | null; max?: number | null; hasDelimiter: boolean; timeLimit: number; answerDelay: number; scoring: string; points: number; valid: boolean; error: string }
+export interface QuizCheckQuestion { number: number; index: number; id: string; type: "single" | "multiple" | "number" | "ordering" | "date" | "memory"; askType?: string; showTime?: number; show?: string; showMediaTypes?: string[]; prompt: string; mediaTypes: string[]; options: { text: string; correct: boolean }[]; correctCount: number; answer?: number | string | null; target?: string; unit?: string; step?: number; min?: number | null; max?: number | null; hasDelimiter: boolean; timeLimit: number; answerDelay: number; scoring: string; points: number; valid: boolean; error: string }
 export interface QuizCheckResult { isQuiz: boolean; valid: boolean; ready: boolean; questionCount: number; errors: string[]; warnings: string[]; questions: QuizCheckQuestion[]; settings: QuizPageSettings }
 export interface QuizScoreResult { points: number; basePoints: number; correct: boolean; matched: number; totalCorrect: number; selected: number; wrong: number }
 export const DEFAULT_QUIZ_PAGE_SETTINGS: Readonly<QuizPageSettings>;
@@ -156,6 +156,7 @@ export function daysInDateMonth(year: number, month: number): number;
 export function snapDateYear(year: number, precision: QuizDatePrecision): number;
 export function normalizePickedDate(question: any, value: unknown, fallbackYear?: number | null): string;
 export function datePickerStep(question: any, value: unknown, direction?: number): string;
+export function datePickerPick(question: any, value: unknown, field: "century" | "decade" | "year" | "month" | "day", nextValue: number): string;
 export function datePickerYearRange(question: any): { min: number; max: number };
 export function formatDatePickerValue(parsed: QuizParsedDate | null, precision?: QuizDatePrecision): string;
 export interface QuizDatePickerItem { value: number; label: string; selected: boolean; index: number; offset: number }

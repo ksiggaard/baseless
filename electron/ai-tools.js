@@ -43,7 +43,7 @@ export const AI_TOOLS = [
   },
   {
     name: "check_quiz",
-    description: "Check a Quiz page for correctness using Baseless's quiz parser. Read-only; call after creating or editing a quiz and before reporting success. Returns isQuiz, valid, ready, questionCount, rounds, per-question prompt/type/options/settings/validity (number: answer/unit/step/min/max/input; ordering: items/scoring; date: precision/answer/min/max; memory: askType, showTime, show content), errors and warnings. Fix every error and warning (for example missing ??? delimiter, fewer than two answers, missing correct answer, single/multiple mismatch, ordering with fewer than three items, date without valid precision/answer, number without numeric answer, min > max) and call check_quiz again until valid is true and warnings are empty.",
+    description: "Check a Quiz page for correctness using Baseless's quiz parser. Read-only; call after creating or editing a quiz and before reporting success. Returns isQuiz, valid, ready, questionCount, rounds, per-question prompt/type/options/settings/validity (number: answer/unit/step/min/max/input; ordering: items/scoring; date: precision/answer/target/min/max (answer is the raw date string, target the parsed date at that precision); memory: askType, showTime, show content), errors and warnings. Fix every error and warning (for example missing ??? delimiter, fewer than two answers, missing correct answer, single/multiple mismatch, ordering with fewer than three items, date without valid precision/answer, number without numeric answer, min > max) and call check_quiz again until valid is true and warnings are empty.",
     inputSchema: schema({ id: str("Quiz page id, for example DOC-ABC123") }, ["id"]),
   },
   {
