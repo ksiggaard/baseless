@@ -53,11 +53,53 @@ export function renderApplicationSettingsCard(ctx: SettingsContext): any {
     ),
     controlsSideSelect,
   );
+  // Control looks: each option is a small preview of the three buttons.
+  const STYLES: Array<[string, string, string]> = [
+    ["baseless", "Baseless", "Flat square buttons in the theme colours (default)."],
+    ["windows", "Windows", "Square caption buttons; close turns red."],
+    ["gnome", "GNOME", "Round buttons in a compact cluster."],
+    ["kde", "KDE", "Round buttons with a soft ring on hover."],
+    ["mac", "macOS", "Coloured traffic-light dots."],
+  ];
+  const styleDots = ["dot-min", "dot-max", "dot-close"];
+  const styleGrid = el("div", { class: "settings-win-style-grid", role: "radiogroup", "aria-label": "Window controls style" });
+  const paintStyleGrid = () => {
+    styleGrid.replaceChildren(...STYLES.map(([id, label, hint]) => {
+      const active = (prefs.windowControlsStyle || "baseless") === id;
+      return el("button", {
+        class: `settings-win-style${active ? " active" : ""}`, type: "button", role: "radio", "aria-checked": active ? "true" : "false",
+        title: hint, "data-style": id,
+        onclick: async () => {
+          let r = null;
+          try { r = await api.setUiPrefs?.({ windowControlsStyle: id }); } catch (e: any) { r = { ok: false, error: String((e && e.message) || e) }; }
+          if (!r || !r.ok) { showToast(`Window controls style failed: ${(r && r.error) || "unavailable"}`); return; }
+          adoptUiPrefs(r.prefs || {});
+          showToast(`Window controls style: ${label}`);
+          render();
+        },
+      },
+        el("span", { class: `settings-win-style-preview preview-${id}`, "aria-hidden": "true" },
+          ...styleDots.map((cls: string) => el("span", { class: `settings-win-style-dot ${cls}` })),
+        ),
+        el("span", { class: "settings-win-style-name" }, label),
+      );
+    }));
+  };
+  paintStyleGrid();
+  const controlsStyleBlock = el("div", { class: "settings-win-style-block" },
+    el("span", { class: "settings-regional-label" }, "Window controls look",
+      el("span", { class: "settings-regional-hint" }, platform === "darwin"
+        ? "macOS keeps the native traffic lights unless you pick the macOS look (or another look) for the custom bar."
+        : "Pick the look of the minimize, maximize and close buttons in the custom top bar."),
+    ),
+    styleGrid,
+  );
   const topBarCard = el("section", { class: "welcome-card settings-topbar-card" },
     el("h2", { class: "welcome-h2" }, "Window top bar"),
     el("p", { class: "welcome-p" }, "Replace the operating system title bar with a custom Baseless top bar: a themed draggable strip with the workspace name and window controls. On macOS the native traffic-light buttons stay in place."),
     el("label", { class: "settings-check" }, customTopBarBox, el("span", {}, "Use custom top bar")),
     controlsSideRow,
+    controlsStyleBlock,
     el("div", { class: "form-hint" }, "Optional and off by default. Takes effect after restarting Baseless."),
     prefs.customTopBarRestartRequired === true
       ? el("div", { class: "settings-restart-row" },

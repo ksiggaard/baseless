@@ -139,8 +139,10 @@ export function createAppShellFeature(ctx: AppShellContext) {
     const customTopBarActive = state.uiPrefs.customTopBarActive === true;
     app.classList.toggle("drawing-focus-active", drawingFocusActive);
     app.classList.toggle("has-custom-topbar", customTopBarActive);
-    const controlsSideLeft = customTopBarActive && state.uiPrefs.windowControlsSide === "left" && state.uiPrefs.canChooseWindowControlsSide === true;
+    const controlsSideLeft = customTopBarActive && state.uiPrefs.drawsWindowControls !== false && state.uiPrefs.windowControlsSide === "left";
     app.classList.toggle("controls-left", controlsSideLeft);
+    app.classList.toggle("controls-style-mac", state.uiPrefs.windowControlsStyle === "mac");
+    app.dataset.windowControls = customTopBarActive ? String(state.uiPrefs.windowControlsStyle || "baseless") : "";
     const sidebar = state.sidebarMode === "hidden" ? null : renderSidebar();
     if (sidebar && state.sidebarMode === "expanded") sidebar.append(renderSidebarResizer(sidebar));
     const panel = state.propsPanelOpen ? renderPropsPanel(state.selection) : null;

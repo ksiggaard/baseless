@@ -2,6 +2,7 @@
 // refresh and main content shell dispatch.
 import { formatShortcut } from "../workspace-ui.js";
 import { moveTab, tabDropIndex } from "../tab-drag.js";
+import { windowControlsOrder } from "../window-controls.js";
 import type { ElBuilder, IconRenderer } from "./types.js";
 
 export interface TopbarViewContext {
@@ -113,7 +114,10 @@ export function createTopbarViewFeature(ctx: TopbarViewContext) {
   /** Optional custom window top bar (replaces the OS title bar when enabled). */
   function renderCustomTopBar() {
     const isMac = platform === "darwin";
-    const brand = el("div", { class: "custom-topbar-brand" },
+    const style = state.uiPrefs?.windowControlsStyle || "baseless";
+    const drawsControls = state.uiPrefs?.drawsWindowControls !== false;
+    const controlsLeft = drawsControls && state.uiPrefs?.windowControlsSide === "left";
+    const brand = el("div", { class: `custom-topbar-brand${controlsLeft ? " brand-right" : ""}` },
       el("span", { class: "custom-topbar-mark", "aria-hidden": "true" }, brandSvg()),
       el("span", { class: "custom-topbar-title" }, "Baseless"),
     );
@@ -122,28 +126,28 @@ export function createTopbarViewFeature(ctx: TopbarViewContext) {
       renderSidebarSearchButton(),
     );
     const maxLabel = state.windowMaximized ? "Restore" : "Maximize";
-    const controlsLeft = state.uiPrefs?.windowControlsSide === "left" && state.uiPrefs?.canChooseWindowControlsSide === true;
-    const controls = isMac ? null : el("div", { class: `custom-topbar-controls${controlsLeft ? " controls-left" : ""}` },
-      el("button", {
-        class: "custom-topbar-btn custom-topbar-min-btn", type: "button", title: "Minimize", "aria-label": "Minimize",
-        onclick: () => api.minimizeWindow?.(),
-      }, el("span", { class: "mi", "aria-hidden": "true" }, "remove")),
-      el("button", {
-        class: "custom-topbar-btn custom-topbar-max-btn", type: "button", title: maxLabel, "aria-label": maxLabel,
-        onclick: async () => {
-          const r = await api.toggleMaximizeWindow?.();
-          if (r && typeof r.maximized === "boolean") state.windowMaximized = r.maximized;
-          else state.windowMaximized = !state.windowMaximized;
-          updateCustomTopBarMaxButton();
-        },
-      }, el("span", { class: "mi", "aria-hidden": "true" }, state.windowMaximized ? "box-multiple" : "square")),
-      el("button", {
-        class: "custom-topbar-btn custom-topbar-close", type: "button", title: "Close", "aria-label": "Close",
-        onclick: () => api.closeWindow?.(),
-      }, el("span", { class: "mi", "aria-hidden": "true" }, "close")),
-    );
+    const minBtn = el("button", {
+      class: "custom-topbar-btn custom-topbar-min-btn", type: "button", title: "Minimize", "aria-label": "Minimize",
+      onclick: () => api.minimizeWindow?.(),
+    }, el("span", { class: "mi", "aria-hidden": "true" }, "remove"));
+    const maxBtn = el("button", {
+      class: "custom-topbar-btn custom-topbar-max-btn", type: "button", title: maxLabel, "aria-label": maxLabel,
+      onclick: async () => {
+        const r = await api.toggleMaximizeWindow?.();
+        if (r && typeof r.maximized === "boolean") state.windowMaximized = r.maximized;
+        else state.windowMaximized = !state.windowMaximized;
+        updateCustomTopBarMaxButton();
+      },
+    }, el("span", { class: "mi", "aria-hidden": "true" }, state.windowMaximized ? "box-multiple" : "square"));
+    const closeBtn = el("button", {
+      class: "custom-topbar-btn custom-topbar-close", type: "button", title: "Close", "aria-label": "Close",
+      onclick: () => api.closeWindow?.(),
+    }, el("span", { class: "mi", "aria-hidden": "true" }, "close"));
+    const byId: any = { min: minBtn, max: maxBtn, close: closeBtn };
+    const order = windowControlsOrder(style, controlsLeft ? "left" : "right");
+    const controls = drawsControls ? el("div", { class: `custom-topbar-controls controls-style-${style}${controlsLeft ? " controls-left" : ""}` }, ...order.map((id: string) => byId[id])) : null;
     return el("header", {
-      class: `custom-topbar${isMac ? " is-mac" : ""}${controlsLeft ? " controls-left" : ""}`,
+      class: `custom-topbar controls-style-${style}${isMac ? " is-mac" : ""}${controlsLeft ? " controls-left" : ""}`,
       ondblclick: (e: any) => {
         if (isMac || e.target.closest?.("button")) return;
         api.toggleMaximizeWindow?.().then((r: any) => {
@@ -151,7 +155,7 @@ export function createTopbarViewFeature(ctx: TopbarViewContext) {
           updateCustomTopBarMaxButton();
         }).catch(() => {});
       },
-    }, brand, renderStripNav(), actions, renderHistoryNav(), renderTabBar(), renderAiToggleButton(), controls);
+    }, renderStripNav(), actions, renderHistoryNav(), renderTabBar(), renderAiToggleButton(), brand, controls);
   }
 
   function renderStripNav() {

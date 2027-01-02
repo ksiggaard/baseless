@@ -20,6 +20,13 @@ fn copy_dir(src: &std::path::Path, dst: &std::path::Path) {
         let e = e.unwrap();
         let p = e.path();
         if p.is_dir() {
+            // Skip the disposable local index (and its WAL/SHM files): it is
+            // runtime state created when the app or a test opens the workspace,
+            // never committed, and would make the seed segment look already
+            // applied.
+            if e.file_name() == "local" {
+                continue;
+            }
             copy_dir(&p, &dst.join(e.file_name()));
         } else {
             fs::copy(&p, dst.join(e.file_name())).unwrap();
