@@ -410,7 +410,7 @@
 
   function markAnsweredUi() {
     for (const btn of document.querySelectorAll(".quiz-option[data-option-id]")) btn.disabled = true;
-    for (const btn of document.querySelectorAll(".quiz-number-step, .quiz-number-input, .quiz-number-slider, .quiz-ordering-move, .quiz-ordering-item, .quiz-date-step, .quiz-date-wheel-step")) btn.disabled = true;
+    for (const btn of document.querySelectorAll(".quiz-number-step, .quiz-number-input, .quiz-number-slider, .quiz-ordering-item, .quiz-date-step, .quiz-date-wheel-step")) btn.disabled = true;
     for (const wheel of document.querySelectorAll(".quiz-date-wheel")) wheel.classList.add("quiz-date-wheel-locked");
     document.querySelector(".quiz-submit")?.remove();
     const stage = $("quiz-stage");
@@ -664,31 +664,76 @@
     hint.textContent = "Reorder the items into the correct order";
     const list = document.createElement("div"); list.className = "quiz-ordering";
     let draggingId = null;
+    // Touch drag: the handle (or a long press on the row) picks up the item and
+    // dragging moves it live; the list re-open..order on release.
+    let touchDrag = null;
+    let touchHoldTimer = null;
+    const moveItemTo = (from, targetId) => {
+      if (!from || !targetId || from === targetId) return false;
+      const rest = orderValue.filter((x) => x !== from);
+      if (!rest.includes(targetId)) return false;
+      rest.splice(rest.indexOf(targetId), 0, from);
+      orderValue = rest;
+      return true;
+    };
     const paint = () => {
       list.replaceChildren();
       orderValue.forEach((id, pos) => {
         const it = items.find((x) => x.id === id) || { text: "" };
         const row = document.createElement("div"); row.className = "quiz-ordering-row"; row.dataset.itemId = id; row.draggable = !answered;
-        const up = document.createElement("button"); up.type = "button"; up.className = "quiz-ordering-move quiz-ordering-up"; up.textContent = "↑"; up.disabled = answered || pos === 0; up.setAttribute("aria-label", `Move ${it.text} up`);
-        const down = document.createElement("button"); down.type = "button"; down.className = "quiz-ordering-move quiz-ordering-down"; down.textContent = "↓"; down.disabled = answered || pos === orderValue.length - 1; down.setAttribute("aria-label", `Move ${it.text} down`);
+        const handle = document.createElement("span"); handle.className = "quiz-ordering-handle"; handle.setAttribute("aria-hidden", "true"); handle.textContent = "☰";
         const posEl = document.createElement("span"); posEl.className = "quiz-ordering-pos"; posEl.textContent = String(pos + 1);
         const text = document.createElement("span"); text.className = "quiz-ordering-text"; text.textContent = it.text;
-        up.addEventListener("click", () => { if (pos > 0) { const n = orderValue.slice(); [n[pos - 1], n[pos]] = [n[pos], n[pos - 1]]; orderValue = n; paint(); syncSelectionUi(); } });
-        down.addEventListener("click", () => { if (pos < orderValue.length - 1) { const n = orderValue.slice(); [n[pos], n[pos + 1]] = [n[pos + 1], n[pos]]; orderValue = n; paint(); syncSelectionUi(); } });
-        row.addEventListener("dragstart", (ev) => { draggingId = id; ev.dataTransfer?.setData("text/plain", id); });
-        row.addEventListener("dragover", (ev) => ev.preventDefault());
+        row.addEventListener("dragstart", (ev) => { draggingId = id; row.classList.add("dragging"); ev.dataTransfer?.setData("text/plain", id); if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move"; });
+        row.addEventListener("dragend", () => { draggingId = null; row.classList.remove("dragging"); });
+        row.addEventListener("dragover", (ev) => { ev.preventDefault(); if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move"; row.classList.add("drop-target"); });
+        row.addEventListener("dragleave", () => row.classList.remove("drop-target"));
         row.addEventListener("drop", (ev) => {
           ev.preventDefault();
+          row.classList.remove("drop-target");
           const from = draggingId || ev.dataTransfer?.getData("text/plain");
           draggingId = null;
-          if (!from || from === id) return;
-          const rest = orderValue.filter((x) => x !== from); rest.splice(rest.indexOf(id), 0, from);
-          orderValue = rest; paint(); syncSelectionUi();
+          if (answered) return;
+          if (moveItemTo(from, id)) { paint(); syncSelectionUi(); }
         });
-        row.append(up, down, posEl, text);
+        // Touch: drag from the handle (or press-and-hold the row) to reorder.
+        const startTouch = (ev) => {
+          if (answered || remainingMs() === 0) return;
+          const t = ev.touches && ev.touches[0];
+          if (!t) return;
+          touchDrag = { id, startY: t.clientY, startX: t.clientX, moved: false };
+        };
+        handle.addEventListener("touchstart", startTouch, { passive: true });
+        row.addEventListener("touchstart", (ev) => {
+          if (ev.target === handle) return;
+          clearTimeout(touchHoldTimer);
+          const t0 = ev.touches && ev.touches[0];
+          if (!t0) return;
+          const x0 = t0.clientX, y0 = t0.clientY;
+          touchHoldTimer = setTimeout(() => { if (touchDrag || answered) return; touchDrag = { id, startY: y0, startX: x0, moved: true }; row.classList.add("dragging"); }, 220);
+          const cancel = () => { clearTimeout(touchHoldTimer); row.removeEventListener("touchend", cancel); row.removeEventListener("touchmove", cancel); };
+          row.addEventListener("touchend", cancel);
+          row.addEventListener("touchmove", (ev2) => { const t = ev2.touches && ev2.touches[0]; if (t && !touchDrag && Math.hypot(t.clientX - x0, t.clientY - y0) > 8) cancel(); }, { passive: true });
+        }, { passive: true });
+        if (answered) row.setAttribute("draggable", "false");
+        row.append(handle, posEl, text);
         list.append(row);
       });
     };
+    list.addEventListener("touchmove", (ev) => {
+      if (!touchDrag || !ev.touches || !ev.touches[0]) return;
+      const t = ev.touches[0];
+      if (!touchDrag.moved && Math.abs(t.clientY - touchDrag.startY) < 8 && Math.abs(t.clientX - touchDrag.startX) < 8) return;
+      touchDrag.moved = true;
+      ev.preventDefault();
+      const over = document.elementFromPoint(t.clientX, t.clientY)?.closest?.(".quiz-ordering-row");
+      const targetId = over && over.dataset.itemId;
+      if (targetId && targetId !== touchDrag.id) {
+        if (moveItemTo(touchDrag.id, targetId)) { paint(); syncSelectionUi(); }
+      }
+    }, { passive: false });
+    list.addEventListener("touchend", () => { touchDrag = null; });
+    list.addEventListener("touchcancel", () => { touchDrag = null; });
     paint();
     card.append(hint, list);
     if (answered) {
@@ -718,6 +763,8 @@
       return { min: Math.max(1, ans.year - span), max: Math.min(2100, ans.year + span) };
     })();
     let min = tl.min, max = tl.max;
+    // Mirrors `datePickerYearRange`: bounds align down to the precision grid,
+    // so a 1960–1969 range offers 1960s as its last decade (not 1970s).
     if (precision === "century") { min = Math.floor(min / 100) * 100; max = Math.floor(max / 100) * 100; }
     else if (precision === "decade") { min = Math.floor(min / 10) * 10; max = Math.floor(max / 10) * 10; }
     if (max < min) max = min;
@@ -773,8 +820,11 @@
   function pickerColumns(q, value) {
     const { min, max, precision } = pickerRange(q);
     const p = parseDateInput(value) || { year: Math.round((min + max) / 2), month: 1, day: 1 };
-    const fieldOrder = ["century", "decade", "year", "month", "day"];
-    const wanted = fieldOrder.slice(0, fieldOrder.indexOf(precision) + 1);
+    // One wheel per calendar part the question asks for: century/decade
+    // questions pick just that unit; year/month/day get year (+ month) (+ day).
+    const wanted = precision === "century" || precision === "decade"
+      ? [precision]
+      : ["year", "month", "day"].slice(0, ["year", "month", "day"].indexOf(precision) + 1);
     const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     const col = (field, items, selectedValue) => {
       const sel = Math.max(0, items.findIndex((it) => it.value === selectedValue));
@@ -885,12 +935,17 @@
     const feedback = () => { buzz(8); tickSound(); popReadout(); };
 
     const paramValue = (field, value) => {
+      // Mirror of `datePickerPick` in renderer/quiz-model.js: pick one column
+      // and keep every other part of the current pick (changing the year keeps
+      // the month and day, changing the month keeps the year/day; the day
+      // clamps to the month length).
       const cur = parseDateInput(dateValue) || { year: Math.round((min + max) / 2), month: 1, day: 1 };
-      if (field === "century") return formatDateText(Math.floor(value / 100) * 100, "year");
-      if (field === "decade") return formatDateText(Math.floor(value / 10) * 10, "year");
-      if (field === "year") return String(value);
-      if (field === "month") return `${cur.year}-${String(value).padStart(2, "0")}-01`;
-      return `${cur.year}-${String(cur.month).padStart(2, "0")}-${String(value).padStart(2, "0")}`;
+      const y = field === "century" ? Math.floor(value / 100) * 100 : field === "decade" ? Math.floor(value / 10) * 10 : field === "year" ? Math.trunc(value) : cur.year;
+      const m = field === "month" ? Math.max(1, Math.min(12, Math.trunc(value))) : cur.month;
+      const d = Math.min(field === "day" ? Math.max(1, Math.trunc(value)) : cur.day, pickerDaysInMonth(y, m));
+      if (precision === "century" || precision === "decade" || precision === "year") return formatDateText(y, precision);
+      if (precision === "month") return `${y}-${String(m).padStart(2, "0")}`;
+      return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
     };
 
     const makeWheel = (col) => {
@@ -925,7 +980,7 @@
           row.dataset.offset = String(i - index);
           row.addEventListener("click", () => {
             if (isLocked() || dragging) return;
-            if (i !== index) snapTo(i);
+            snapTo(i);
           });
           strip.append(row);
         });

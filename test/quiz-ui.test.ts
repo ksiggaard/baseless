@@ -580,22 +580,29 @@ test("ordering and date question types are wired into the editor, host, phone an
   assert.match(pages, /quiz-date-precision/);
   assert.match(pages, /quiz-date-answer/);
   assert.match(pages, /quiz-date-scoring/);
-  // Host renders ordering list (drag/move) and the animated calendar-wheel date picker.
+  // Host renders ordering list (drag handles + drag-and-drop, no ↑/↓ buttons) and the date wheel picker.
   assert.match(pages, /renderOrderingResultsHost/);
   assert.match(pages, /renderDateResultsHost/);
   assert.match(pages, /quiz-local-ordering-item/);
-  assert.match(pages, /quiz-player-ordering-move/);
+  assert.match(pages, /quiz-player-ordering-handle/);
   assert.match(pages, /quiz-player-date-wheel/);
   assert.match(pages, /formatDateAnswer/);
-  // Phone client renders ordering list + date timeline and results.
+  assert.doesNotMatch(pages, /quiz-player-ordering-move/);
+  // Phone client renders ordering list (drag handles + drag-and-drop, no ↑/↓ buttons) + date wheels and results.
   assert.match(phone, /renderOrderingQuestion/);
   assert.match(phone, /renderDateQuestion/);
   assert.match(phone, /renderOrderingResultsPhone/);
   assert.match(phone, /renderDateResultsPhone/);
-  assert.match(phone, /quiz-ordering-move/);
+  assert.match(phone, /quiz-ordering-handle/);
   assert.match(phone, /quiz-date-wheel/);
+  assert.doesNotMatch(phone, /quiz-ordering-move/);
   assert.match(phoneCss, /\.quiz-ordering-row/);
+  assert.match(phoneCss, /\.quiz-ordering-handle/);
   assert.match(phoneCss, /\.quiz-date-wheel/);
+  // The date picker shows exactly one column per part of the question's precision.
+  assert.match(phone, /pickerColumns/);
+  assert.doesNotMatch(phone, /const fieldOrder = \["century", "decade", "year", "month", "day"\]/);
+  assert.match(pages, /datePickerState\(pickerQ, localDateDraft\)/);
   // Accordion + fuzzy preview know the new types.
   assert.match(accordion, /q\.type === "ordering"/);
   assert.match(accordion, /q\.type === "date"/);

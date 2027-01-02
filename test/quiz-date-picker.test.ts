@@ -9,6 +9,7 @@ import {
   dateTimelineRange,
   datePickerState,
   datePickerStep,
+  datePickerPick,
   datePickerYearRange,
   formatDatePickerValue,
 } from "../electron/renderer/quiz-model.js";
@@ -45,15 +46,13 @@ test("datePickerStep steps a picked date by precision and clamps to the timeline
   assert.equal(datePickerStep(centuryQ, "1400s", -1), "1300s");
 });
 
-test("datePickerState orders century → decade → year → month → day columns and marks the pick", () => {
+test("datePickerState orders year → month → day columns and marks the pick", () => {
   const dayQ = { precision: "day", answer: "1969-07-20", min: 1960, max: 1975 };
   const st = datePickerState(dayQ, "1969-07-20");
   const ids = st.columns.map((c: any) => c.field);
-  assert.deepEqual(ids, ["century", "decade", "year", "month", "day"]);
+  assert.deepEqual(ids, ["year", "month", "day"]);
   const col = (state: any, field: string) => state.columns.find((c: any) => c.field === field)!;
   const val = (field: string) => col(st, field).value;
-  assert.equal(val("century"), 1900);
-  assert.equal(val("decade"), 1960);
   assert.equal(val("year"), 1969);
   assert.equal(val("month"), 7);
   assert.equal(val("day"), 20);
@@ -65,7 +64,7 @@ test("datePickerState orders century → decade → year → month → day colum
 
   const yearQ = { precision: "year", answer: 1989, min: 1900, max: 2000 };
   const yst = datePickerState(yearQ, "1989");
-  assert.deepEqual(yst.columns.map((c: any) => c.field), ["century", "decade", "year"]);
+  assert.deepEqual(yst.columns.map((c: any) => c.field), ["year"]);
   // Years are limited to the timeline range, ordered near the picked year.
   const years: number[] = col(yst, "year").items.map((i: any) => i.value);
   assert.ok(years.includes(1989));
@@ -95,6 +94,35 @@ test("datePickerState clamps future days (e.g. Feb 31) and the year range honour
   assert.ok(auto.columns.length >= 1);
   const tl = dateTimelineRange({ precision: "year", answer: 1989 });
   assert.ok(formatDateAnswer(tl.min, 1, 1, "year") === String(tl.min));
+});
+
+test("datePickerState: a date question has one column for its precision; picking a coarser value keeps finer parts", () => {
+  const dayQ = { precision: "day", answer: "1969-07-20", min: 1960, max: 1975 };
+  // A year question has a single year wheel, a century question a single century wheel.
+  assert.deepEqual(datePickerState({ precision: "year", answer: 1989, min: 1900, max: 2000 }, "1989").columns.map((c: any) => c.field), ["year"]);
+  assert.deepEqual(datePickerState({ precision: "century", answer: "1400s", min: 1000, max: 1900 }, "1400s").columns.map((c: any) => c.field), ["century"]);
+  assert.deepEqual(datePickerState({ precision: "decade", answer: "1960s", min: 1900, max: 2000 }, "1960s").columns.map((c: any) => c.field), ["decade"]);
+  assert.deepEqual(datePickerState(dayQ, "1969-07-20").columns.map((c: any) => c.field), ["year", "month", "day"]);
+  assert.deepEqual(datePickerState({ precision: "month", answer: "1969-07", min: 1960, max: 1975 }, "1969-07").columns.map((c: any) => c.field), ["year", "month"]);
+
+  // Choosing a value in one column must not reset/wipe the other picks.
+  assert.equal(datePickerPick(dayQ, "1969-07-20", "year", 1968), "1968-07-20", "year pick keeps month and day");
+  assert.equal(datePickerPick(dayQ, "1969-07-20", "month", 2), "1969-02-20", "month pick keeps year and day");
+  assert.equal(datePickerPick({ precision: "day", answer: "1969-01-31", min: 1960, max: 1975 }, "1969-01-31", "month", 2), "1969-02-28", "day clamps to the month length");
+  assert.equal(datePickerPick({ precision: "day", answer: "1969-07-20", min: 1960, max: 1975 }, "1969-07-31", "month", 4), "1969-04-30");
+  // Decade/century choices stay within the grid-aligned question timeline.
+  const decadeQ2 = { precision: "decade", answer: "1960s", min: 1940, max: 1969 };
+  const dst = datePickerState(decadeQ2, null);
+  const dvals = dst.columns[0]!.items.map((i: any) => i.value).filter((v: number) => v >= 1940 && v <= 1969);
+  assert.deepEqual(dvals, [1940, 1950, 1960], "the last decade offered is the one containing the max year");
+  assert.equal(dst.value, "1950s", "starts in the middle of the range");
+  // Decade/century choices stay within the grid-aligned question timeline.
+  const decadeQ3 = { precision: "decade", answer: "1960s", min: 1960, max: 1990 };
+  const d3 = datePickerState(decadeQ3, null).columns[0]!.items.map((i: any) => i.value);
+  assert.deepEqual(d3, [1960, 1970, 1980, 1990], "no decade past the range end is offered");
+  // Picking the already-current value is a no-op that keeps the date.
+  assert.equal(datePickerPick(dayQ, "1969-07-20", "year", 1969), "1969-07-20");
+  assert.equal(datePickerPick(dayQ, "1969-07-20", "month", 7), "1969-07-20");
 });
 
 test("single-answer question: picking an option auto-submits through the room, multiple-answer does not", () => {

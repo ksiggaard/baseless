@@ -1,6 +1,6 @@
 # ADR-0161: Quiz date questions use an animated calendar scroll-wheel picker; single-answer questions auto-submit
 
-- **Status:** accepted
+- **Status:** accepted (date-picker columns and ordering drag handles amended by ADR-0168)
 - **Date:** 2027-01-01
 - **Deciders:** Baseless maintainers
 
@@ -23,9 +23,12 @@
    both the phone (`electron/web-client/quiz.js`, mirrored helpers because
    the phone client is a plain script) and the host
    (`electron/renderer/features/quiz-pages.ts`):
-   - Columns per precision unit, coarse → fine: `century`, `decade`, `year`,
-     `month`, `day` (only up to the question's `precision`). Years are limited
-     to the timeline range; decades/centuries align to the grid.
+   - Columns per precision unit (amended by ADR-0168: a century or decade
+     question shows **one** wheel — `century` or `decade` only — and year,
+     month and day questions show `year`, (`month`), (`day`)). Years are
+     limited to the timeline range; decade/century bounds align down to the
+     grid so the last unit offered is the one containing the range end.
+     Picking a value in a wheel keeps the rest of the pick (`datePickerPick`).
    - Calendar-aware stepping for month and day (real month lengths, leap
      years, year rollover), clamping to the range. Day/month picks are
      canonical strings (`1969-07-20`, `1969-07`); decade/century are `1960s`
