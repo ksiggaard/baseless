@@ -494,7 +494,7 @@
 .ai-chats-trigger:hover, .ai-chats-trigger[aria-expanded="true"] { background: var(--chip); border-color: var(--line-strong); }
 .ai-chats-trigger .mi { font-size: 14px; color: var(--accent); }
 .ai-chats-trigger .ai-chats-caret { font-size: 15px; color: var(--muted); margin-left: -1px; }
-.ai-chats-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 24; width: min(270px, 76vw); max-height: min(300px, 48vh); display: flex; flex-direction: column; gap: 4px; padding: 5px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--panel); box-shadow: 0 12px 32px rgba(0,0,0,0.4); }
+.ai-chats-menu { width: min(270px, 76vw); max-height: min(300px, 48vh); display: flex; flex-direction: column; gap: 4px; padding: 5px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--panel); box-shadow: 0 12px 32px rgba(0,0,0,0.4); }
 .ai-chats-list { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
 .ai-chats-row { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
 .ai-chats-row:hover { background: var(--hover); }
@@ -513,7 +513,7 @@
 .ai-mode-trigger:hover, .ai-mode-trigger[aria-expanded="true"] { background: var(--chip); border-color: var(--line-strong); }
 .ai-mode-trigger .mi { font-size: 14px; color: var(--accent); }
 .ai-mode-trigger .ai-mode-caret { font-size: 15px; color: var(--muted); margin-left: -1px; }
-.ai-mode-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 24; width: min(278px, 76vw); display: flex; flex-direction: column; gap: 2px; padding: 5px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--panel); box-shadow: 0 12px 32px rgba(0,0,0,0.4); }
+.ai-mode-menu { width: min(278px, 76vw); display: flex; flex-direction: column; gap: 2px; padding: 5px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--panel); box-shadow: 0 12px 32px rgba(0,0,0,0.4); }
 .ai-mode-option { display: flex; align-items: flex-start; gap: 8px; width: 100%; border: 0; border-radius: 6px; background: transparent; color: var(--text); padding: 7px 8px; text-align: left; font: inherit; cursor: pointer; }
 .ai-mode-option:hover { background: var(--hover); }
 .ai-mode-option .mi { flex: none; margin-top: 1px; font-size: 16px; color: var(--muted); }
@@ -855,20 +855,21 @@ body:has(.card-modal-overlay) .toast { z-index: 120; }
 }
 
 /* Assistant image attachments and internet-image permissions. */
-.ai-capability-line { display: flex; align-items: center; gap: 4px; padding: 4px 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
-.ai-capability-line .mi { font-size: 14px; }
-.ai-capability-text .mi { color: var(--muted); }
 .ai-composer-attachments { display: flex; flex-wrap: wrap; gap: 6px; }
 .ai-attachment-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px 3px 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-alt); font-size: 11px; max-width: 180px; }
 .ai-attachment-thumb { width: 26px; height: 26px; object-fit: cover; border-radius: 5px; flex: none; }
 .ai-attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .ai-attachment-remove { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
 .ai-attachment-remove:hover { color: var(--text); }
-.ai-composer-attach-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.ai-attach-btn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: 11.5px; padding: 3px 8px; }
-.ai-attach-btn:hover { color: var(--text); border-color: var(--accent); }
-.ai-attach-btn .mi { font-size: 15px; }
-.ai-attach-blind-note { color: var(--muted); }
+.ai-composer-attach-row { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.ai-attach-btn { display: inline-flex; align-items: center; gap: 4px; height: 26px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-alt); color: var(--text); cursor: pointer; font: inherit; font-size: 11.5px; font-weight: 650; padding: 0 6px 0 6px; transition: background .12s, border-color .12s; }
+.ai-attach-btn:hover { background: var(--chip); border-color: var(--line-strong); color: var(--text); }
+.ai-attach-btn .mi { font-size: 14px; color: var(--accent); }
+/* On narrow panels the attach buttons collapse to icon-only (title shows the label). */
+@media (max-width: 380px) { .ai-attach-btn .ai-attach-label { display: none; } .ai-attach-btn { padding: 0 5px; } }
+/* Composer popovers (mode, chats): fixed so the panel's overflow cannot clip them. */
+.ai-fixed-menu { position: fixed; z-index: 120; }
+.ai-chats-menu.ai-fixed-menu, .ai-mode-menu.ai-fixed-menu { top: auto; right: auto; }
 .ai-composer.ai-drop-target { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .ai-msg-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .ai-msg-attachment { max-width: 180px; max-height: 140px; border-radius: 8px; border: 1px solid var(--line); object-fit: cover; }

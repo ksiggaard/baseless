@@ -1,6 +1,6 @@
 # ADR-0031: Optional AI assistant with local chats, synced workspace AI files and confirmations for destructive tools
 
-- **Status:** accepted (mode definitions superseded by ADR-0053)
+- **Status:** accepted (mode definitions superseded by ADR-0053; DeepSeek default model amended by ADR-0167)
 - **Date:** 2026-12-22
 - **Deciders:** Kasper (project owner)
 

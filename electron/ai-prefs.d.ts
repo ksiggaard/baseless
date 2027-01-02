@@ -13,6 +13,7 @@ export interface AiPrefs {
   baseUrl: string;
   apiKey: string;
   panelPosition: "auto" | "right" | "bottom";
+  imageSupport: "auto" | "yes" | "no";
 }
 export interface PublicAiPrefs {
   enabled: boolean;
@@ -25,9 +26,11 @@ export interface PublicAiPrefs {
   needsBaseUrl: boolean;
   isCli: boolean;
   panelPosition: "auto" | "right" | "bottom";
+  imageSupport: "auto" | "yes" | "no";
 }
 export declare const AI_PROVIDERS: readonly AiProviderInfo[];
 export declare const AI_PANEL_POSITIONS: readonly string[];
+export declare const AI_IMAGE_SUPPORT: readonly ("auto" | "yes" | "no")[];
 export declare const DEFAULT_AI_PREFS: Readonly<AiPrefs>;
 export declare function aiProvider(id: string): AiProviderInfo | null;
 export declare function normalizeAiPrefs(raw: unknown): AiPrefs;

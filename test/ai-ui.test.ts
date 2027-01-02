@@ -213,7 +213,7 @@ test("assistant chat history lives in a composer popover with per-chat and clear
   assert.match(renderer, /function renderAiChatHistoryControl\(/);
   assert.match(renderer, /class: "ai-chats-select"/);
   assert.match(renderer, /class: "ai-chats-trigger/);
-  assert.match(renderer, /class: "ai-chats-menu"/);
+  assert.match(renderer, /class: "ai-chats-menu ai-fixed-menu"/);
   assert.match(renderer, /class: `ai-chats-option/);
   assert.match(renderer, /class: "ai-chat-delete/);
   assert.match(renderer, /class: "ai-chats-clear/);
@@ -223,9 +223,13 @@ test("assistant chat history lives in a composer popover with per-chat and clear
   assert.match(renderer, /state\.ai\.chats = \[\]/);
   assert.match(renderer, /renderAiModeControl\(modeInfo\),\s*renderAiChatHistoryControl\(\)/, "chat button sits in the composer actions");
   assert.match(renderer, /e\.target\.closest\?\.\("\.ai-chats-select"\)/, "outside click closes the chat list");
-  assert.match(css, /\.ai-chats-menu\s*\{[^}]*position:\s*absolute/);
-  assert.match(css, /\.ai-chats-menu\s*\{[^}]*bottom:/);
+  // The popover is fixed-positioned and placed by JS above the trigger, clamped
+  // to the viewport, so the panel's overflow cannot clip it.
+  assert.doesNotMatch(css, /\.ai-chats-menu\s*\{[^}]*position:\s*absolute/);
   assert.match(css, /\.ai-chats-menu\s*\{[^}]*max-height:/);
+  const aiCss = readFileSync(new URL("../electron/renderer/styles/media-ai.css", import.meta.url), "utf8");
+  assert.match(aiCss, /\.ai-chats-menu\.ai-fixed-menu[^{]*\{[^}]*right:\s*auto/);
+  assert.match(renderer, /positionAiPopoverMenu\(trigger, menu/);
 });
 
 test("assistant copy distinguishes local chat storage from sending messages to the provider", () => {
@@ -250,7 +254,7 @@ test("assistant supports image attachments, model capability hints and permissio
   for (const token of [
     "aiPendingAttachments", "attachAiFiles", "attachAiImageFromPicker", "attachAiPageImages", "aiPageImageAttachments",
     "ai-composer-attach-row", "ai-composer-attachments", "ai-attachment-chip", "ai-msg-attachments", "ai-msg-attachment",
-    "ai-drop-target", "ai-attach-blind-note", "pendingAttachments",
+    "ai-drop-target", "pendingAttachments", "ai-composer-attach-row",
   ]) {
     assert.ok(aiPanel.includes(token), `ai panel includes ${token}`);
   }
@@ -258,12 +262,24 @@ test("assistant supports image attachments, model capability hints and permissio
   assert.match(aiPanel, /addEventListener\("drop"/);
   // Messages sent to the provider carry the attachments.
   assert.match(aiPanel, /normalizeAttachments\(m\.attachments\)[\s\S]{0,80}attachments: atts/);
-  // Model capability hint in the panel + settings + warning for text-only models.
-  assert.match(aiPanel, /renderAiCapabilityLine/);
-  assert.match(aiPanel, /ai-capability-line/);
+  // Settings shows the model capability summary; the assistant panel carries no
+  // image-capability warnings — the model itself says when it cannot see images.
   assert.match(aiPanel, /ai-settings-capability/);
-  assert.match(aiPanel, /This model cannot view images/);
-  assert.match(aiPanel, /aiAttach.*canViewImages === false|textBlind/);
+  assert.doesNotMatch(aiPanel, /renderAiCapabilityLine/);
+  assert.doesNotMatch(aiPanel, /ai-attach-blind-note/);
+  assert.doesNotMatch(aiPanel, /This model cannot view images/);
+  assert.doesNotMatch(aiPanel, /ai-capability-line/);
+  // The image button lives compactly in the composer actions row (one row with mode/chats/send).
+  const actionsStart = aiPanel.indexOf('class: "ai-composer-actions"');
+  assert.ok(actionsStart > 0);
+  const actionsBlock = aiPanel.slice(actionsStart, actionsStart + 1800);
+  assert.match(actionsBlock, /attachRow/);
+  assert.match(aiPanel, /class: "ai-composer-attach-row"/);
+  assert.match(aiPanel, /class: "ai-attach-btn"/);
+  // The user can say whether their model sees images (Auto / Yes / No).
+  assert.match(aiPanel, /imageSupportSel/);
+  assert.match(aiPanel, /imageSupport:/);
+  assert.match(aiPanel, /Can this model view images\?/);
   assert.match(mainSrc, /buildSystemPrompt\(\{[\s\S]{0,900}capabilities/);
   assert.match(mainSrc, /prepareMessagesForCapability\(/);
   assert.match(mainSrc, /aiModelCapabilities\(/);
@@ -283,7 +299,11 @@ test("assistant supports image attachments, model capability hints and permissio
   assert.match(css, /\.ai-composer-attachments\s*\{/);
   assert.match(css, /\.ai-attachment-chip\s*\{/);
   assert.match(css, /\.ai-confirm-image-preview\s*\{/);
-  assert.match(css, /\.ai-capability-line\s*\{/);
+  // Popovers opened from the composer (mode, chats) are fixed-positioned and
+  // lifted above the panel so they are never clipped by the panel/viewport.
+  assert.match(css, /\.ai-fixed-menu\s*\{[^}]*position:\s*fixed/);
+  assert.match(aiPanel, /ai-fixed-menu/);
+  assert.match(aiPanel, /positionAiPopoverMenu|placeAiPopoverMenu/);
   // Guide documents the new capabilities.
   assert.match(guide, /attach(?:ed)? (?:an )?image|image attachment/i);
   assert.match(guide, /cannot view images|can view images|capabilit/i);

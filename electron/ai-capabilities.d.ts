@@ -4,6 +4,7 @@ export interface AiModelCapabilities {
   model: string;
   canViewImages: boolean | "unknown";
   known: boolean;
+  source: "model" | "user";
   short: string;
   summary: string;
 }
