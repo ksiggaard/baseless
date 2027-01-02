@@ -8,7 +8,7 @@ import { dirname } from "node:path";
 export const AI_PROVIDERS = Object.freeze([
   { id: "anthropic", label: "Anthropic", defaultModel: "claude-sonnet-4-5", needsKey: true, needsBaseUrl: false, cli: false },
   { id: "openai", label: "OpenAI", defaultModel: "gpt-4.1-mini", needsKey: true, needsBaseUrl: false, cli: false },
-  { id: "deepseek", label: "DeepSeek", defaultModel: "deepseek-chat", needsKey: true, needsBaseUrl: false, cli: false },
+  { id: "deepseek", label: "DeepSeek", defaultModel: "deepseek-flash", needsKey: true, needsBaseUrl: false, cli: false },
   { id: "openai-compatible", label: "OpenAI-compatible", defaultModel: "", needsKey: false, needsBaseUrl: true, cli: false },
   { id: "claude-cli", label: "Claude CLI", defaultModel: "", needsKey: false, needsBaseUrl: false, cli: true },
 ]);
@@ -16,7 +16,10 @@ export const AI_PROVIDERS = Object.freeze([
 const PROVIDER_IDS = new Set(AI_PROVIDERS.map((p) => p.id));
 export const AI_PANEL_POSITIONS = Object.freeze(["auto", "right", "bottom"]);
 const PANEL_POSITION_IDS = new Set(AI_PANEL_POSITIONS);
-export const DEFAULT_AI_PREFS = Object.freeze({ enabled: false, provider: "anthropic", model: "", baseUrl: "", apiKey: "", panelPosition: "auto" });
+/** User override for "can the model see images?": auto = use the built-in table. */
+export const AI_IMAGE_SUPPORT = Object.freeze(["auto", "yes", "no"]);
+const IMAGE_SUPPORT_IDS = new Set(AI_IMAGE_SUPPORT);
+export const DEFAULT_AI_PREFS = Object.freeze({ enabled: false, provider: "anthropic", model: "", baseUrl: "", apiKey: "", panelPosition: "auto", imageSupport: "auto" });
 
 export function aiProvider(id) {
   return AI_PROVIDERS.find((p) => p.id === id) || null;
@@ -31,6 +34,7 @@ export function normalizeAiPrefs(raw) {
     baseUrl: typeof o.baseUrl === "string" ? o.baseUrl.trim().replace(/\/+$/, "") : "",
     apiKey: typeof o.apiKey === "string" ? o.apiKey.trim() : "",
     panelPosition: PANEL_POSITION_IDS.has(o.panelPosition) ? o.panelPosition : "auto",
+    imageSupport: IMAGE_SUPPORT_IDS.has(o.imageSupport) ? o.imageSupport : "auto",
   };
 }
 
@@ -48,6 +52,7 @@ export function mergeAiPrefs(current, patch) {
   if ("model" in p) next.model = typeof p.model === "string" ? p.model.trim() : "";
   if ("baseUrl" in p) next.baseUrl = typeof p.baseUrl === "string" ? p.baseUrl.trim() : "";
   if ("panelPosition" in p && PANEL_POSITION_IDS.has(p.panelPosition)) next.panelPosition = p.panelPosition;
+  if ("imageSupport" in p) next.imageSupport = p.imageSupport;
   if (p.clearApiKey === true) next.apiKey = "";
   else if ("apiKey" in p && typeof p.apiKey === "string") next.apiKey = p.apiKey.trim();
   return normalizeAiPrefs(next);
@@ -82,6 +87,7 @@ export function publicAiPrefs(prefs) {
     needsBaseUrl: !!def?.needsBaseUrl,
     isCli: !!def?.cli,
     panelPosition: p.panelPosition,
+    imageSupport: p.imageSupport,
   };
 }
 

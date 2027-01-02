@@ -436,6 +436,33 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
     return true;
   }
 
+  /**
+   * Position a fixed-position popover menu above its trigger, clamped to the
+   * viewport so it is never clipped by the panel's overflow or the window edge.
+   * Returns a function to re-apply it after layout (e.g. on window resize).
+   */
+  function positionAiPopoverMenu(anchor: any, menu: any, align: string = "left") {
+    if (!anchor || !menu) return () => {};
+    const apply = () => {
+      if (!menu.isConnected) return;
+      const r = anchor.getBoundingClientRect();
+      const w = menu.offsetWidth || 270;
+      const h = menu.offsetHeight || 200;
+      const margin = 8;
+      const gap = 6;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      let left = align === "right" ? r.right - w : r.left;
+      left = Math.max(margin, Math.min(left, vw - w - margin));
+      let bottom = vh - r.top + gap;
+      if (r.top - gap - h < margin) bottom = Math.max(margin, vh - r.bottom + 44);
+      menu.style.left = `${Math.round(left)}px`;
+      menu.style.bottom = `${Math.round(bottom)}px`;
+    };
+    requestAnimationFrame(apply);
+    return apply;
+  }
+
   function renderAiModeControl(modeInfo: any) {
     const menuOpen = state.ai.modeMenuOpen === true;
     const trigger = el("button", {
@@ -457,7 +484,7 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
       el("span", { class: "mi ai-mode-caret", "aria-hidden": "true" }, "expand_more"),
     );
     const menu = menuOpen
-      ? el("div", { class: "ai-mode-menu", role: "menu", "aria-label": "Assistant mode" },
+      ? el("div", { class: "ai-mode-menu ai-fixed-menu", role: "menu", "aria-label": "Assistant mode" },
           ...AI_MODES.map((m: any) => el("button", {
             class: `ai-mode-option${modeInfo.id === m.id ? " active" : ""}`,
             type: "button",
@@ -474,7 +501,13 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
           )),
         )
       : null;
-    return el("div", { class: "ai-mode-select" }, trigger, menu);
+    const wrap = el("div", { class: "ai-mode-select" }, trigger, menu);
+    if (menu) {
+      const apply = positionAiPopoverMenu(trigger, menu, "left");
+      menu.addEventListener("click", (e: any) => e.stopPropagation());
+      window.addEventListener("resize", apply, { once: true });
+    }
+    return wrap;
   }
 
   function renderAiChatHistoryControl() {
@@ -529,7 +562,7 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
       );
     });
     const menu = menuOpen
-      ? el("div", { class: "ai-chats-menu", role: "menu", "aria-label": "Previous chats" },
+      ? el("div", { class: "ai-chats-menu ai-fixed-menu", role: "menu", "aria-label": "Previous chats" },
           rows.length
             ? el("div", { class: "ai-chats-list" }, ...rows)
             : el("div", { class: "ai-chats-empty" }, "No previous chats"),
@@ -540,7 +573,13 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
             : null,
         )
       : null;
-    return el("div", { class: "ai-chats-select" }, trigger, menu);
+    const wrap = el("div", { class: "ai-chats-select" }, trigger, menu);
+    if (menu) {
+      const apply = positionAiPopoverMenu(trigger, menu, "left");
+      menu.addEventListener("click", (e: any) => e.stopPropagation());
+      window.addEventListener("resize", apply, { once: true });
+    }
+    return wrap;
   }
 
   function renderAiMessage(msg: any) {
@@ -890,16 +929,6 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
     addAiAttachments(out);
   }
 
-  /** Short line telling the user what the configured model can do with images. */
-  function renderAiCapabilityLine() {
-    const caps = state.ai.prefs && state.ai.prefs.capabilities;
-    if (!caps || !caps.summary) return null;
-    return el("div", { class: `form-hint ai-capability-line ai-capability-${caps.canViewImages === true ? "vision" : caps.canViewImages === false ? "text" : "unknown"}`, title: caps.summary },
-      el("span", { class: "mi", "aria-hidden": "true" }, caps.canViewImages === true ? "visibility" : caps.canViewImages === false ? "visibility_off" : "help"),
-      " ", caps.summary,
-    );
-  }
-
   function renderAiPanel() {
     if (!state.ai.prefs.enabled || !state.ai.open) return null;
     const p = state.ai.prefs;
@@ -960,8 +989,6 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
     fileInput.style.display = "none";
     fileInput.addEventListener("change", () => { void attachAiFiles([...fileInput.files]); fileInput.value = ""; });
     const pendingAtts = aiPendingAttachments();
-    const caps = p.capabilities || null;
-    const textBlind = !!(caps && caps.canViewImages === false);
     const pageImages = aiPageImageAttachments();
     const canSend = !state.ai.busy && !!(String(state.ai.draft || "").trim() || pendingAtts.length);
     const sendBtn = el("button", { class: "ai-send-btn primary", type: "button", disabled: canSend ? null : "", onclick: () => sendAiMessage(input.value) }, "Send");
@@ -971,16 +998,15 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
         class: "ai-attach-btn", type: "button", title: "Attach an image (or paste one into the message)",
         disabled: state.ai.busy ? "" : null, "aria-label": "Attach image",
         onclick: () => { void attachAiImageFromPicker(); },
-      }, el("span", { class: "mi", "aria-hidden": "true" }, "attach_file"), "Image"),
+      }, el("span", { class: "mi", "aria-hidden": "true" }, "attach_file"), el("span", { class: "ai-attach-label" }, "Image")),
       pageImages.length
         ? el("button", {
             class: "ai-attach-btn ai-attach-page-images", type: "button",
             title: `Attach the images on this page (${pageImages.length})`,
             disabled: state.ai.busy ? "" : null,
             onclick: () => { void attachAiPageImages(); },
-          }, el("span", { class: "mi", "aria-hidden": "true" }, "photo_library"), `Page images (${pageImages.length})`)
+          }, el("span", { class: "mi", "aria-hidden": "true" }, "photo_library"), el("span", { class: "ai-attach-label" }, `Page images (${pageImages.length})`))
         : null,
-      textBlind ? el("span", { class: "form-hint ai-attach-blind-note", title: caps.summary }, "This model cannot view images — it will ask you to describe them.") : null,
     );
     const attChips = pendingAtts.length ? el("div", { class: "ai-composer-attachments" },
       ...pendingAtts.map((att: any, i: number) => el("span", { class: "ai-attachment-chip", title: att.name || "image" },
@@ -996,12 +1022,11 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
       ) : null,
       attChips,
       input,
-      attachRow,
       el("div", { class: "ai-composer-actions" },
         el("div", { class: "ai-composer-left" },
           renderAiModeControl(modeInfo),
           renderAiChatHistoryControl(),
-          el("span", { class: "form-hint ai-composer-hint" }, "Enter sends · Shift+Enter new line"),
+          attachRow,
         ),
         sendBtn,
       ),
@@ -1042,7 +1067,6 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
       dragHandle,
       header,
       el("div", { class: "ai-context-bar" }, el("span", { class: "mi" }, "my_location"), `Context: ${aiContextLabel(aiContextSnapshot())}`),
-      renderAiCapabilityLine(),
       isElementPrivate(state.selection.data) ? el("div", { class: "ai-private-note" }, el("span", { class: "mi" }, "visibility_off"), "Private item — hidden from the assistant and not included in context.") : null,
       msgHost,
       composer,
@@ -1811,6 +1835,12 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
       el("option", { value: "bottom" }, "Always bottom sheet"),
     );
     panelSel.value = prefs.panelPosition || "auto";
+    const imageSupportSel = el("select", { class: "form-input settings-select ai-image-support-sel" },
+      el("option", { value: "auto" }, "Automatic (use the built-in model list)"),
+      el("option", { value: "yes" }, "Yes — my model can view images"),
+      el("option", { value: "no" }, "No — my model is text-only"),
+    );
+    imageSupportSel.value = prefs.imageSupport || "auto";
     const modelInput = el("input", { class: "form-input", type: "text", value: prefs.model || "", placeholder: "Default model" });
     const baseUrlInput = el("input", { class: "form-input", type: "text", value: prefs.baseUrl || "", placeholder: "https://api.example.com/v1" });
     const keyInput = el("input", {
@@ -1847,7 +1877,7 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
     syncFields();
     const statusEl = el("div", { class: "form-hint ai-test-status" });
     const formPatch = () => {
-      const patch: any = { enabled: enableBox.checked, provider: providerSel.value, model: modelInput.value.trim(), baseUrl: baseUrlInput.value.trim(), panelPosition: panelSel.value };
+      const patch: any = { enabled: enableBox.checked, provider: providerSel.value, model: modelInput.value.trim(), baseUrl: baseUrlInput.value.trim(), panelPosition: panelSel.value, imageSupport: imageSupportSel.value };
       const key = keyInput.value.trim();
       if (key) patch.apiKey = key;
       if (clearKey && clearKey.checked) patch.clearApiKey = true;
@@ -1896,6 +1926,9 @@ export function createAiPanelFeature(ctx: AiPanelContext) {
         el("label", { class: "form-label" }, "Model", modelInput,
           el("span", { class: "form-hint" }, "Leave blank to use the provider's default model."),
           prefs.capabilities && prefs.capabilities.summary ? el("span", { class: "form-hint ai-settings-capability" }, prefs.capabilities.summary) : null,
+        ),
+        el("label", { class: "form-label" }, "Can this model view images?", imageSupportSel,
+          el("span", { class: "form-hint" }, "Baseless knows the image support of common models. If your model is not recognised or its support changed, choose Yes or No — with Yes images are sent to it, and if it cannot see them the error tells you and you can switch to No."),
         ),
         baseRow,
         keyRow,

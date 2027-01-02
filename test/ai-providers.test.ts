@@ -32,7 +32,7 @@ test("provider config resolves defaults and validates required settings", () => 
   assert.equal(openai.model, "gpt-4.1-mini");
   assert.equal(openai.baseUrl, "https://api.openai.com/v1");
   const deepseek = resolveProviderConfig({ enabled: true, provider: "deepseek", apiKey: "sk-ds" });
-  assert.equal(deepseek.model, "deepseek-chat");
+  assert.equal(deepseek.model, "deepseek-flash");
   assert.equal(deepseek.baseUrl, "https://api.deepseek.com");
   assert.equal(deepseek.label, "DeepSeek");
   const compat = resolveProviderConfig({ enabled: true, provider: "openai-compatible", baseUrl: "http://localhost:11434/v1/", model: "llama" });
@@ -130,7 +130,7 @@ test("callProvider handles HTTP success and reports friendly provider errors", a
     },
   });
   assert.equal(seenUrl, "https://api.deepseek.com/chat/completions");
-  assert.equal(seenBody.model, "deepseek-chat");
+  assert.equal(seenBody.model, "deepseek-flash");
   assert.equal(ds.content, "Hello from DeepSeek");
 });
 

@@ -77,24 +77,81 @@ test("main and the renderer agree on the platform-aware window controls side", (
   assert.match(app, /windowControlsSide/);
 });
 
-test("renderer moves the custom top bar controls to the left without reordering buttons", () => {
+test("renderer moves the custom top bar controls to the left via the controls group order (per-look button order)", () => {
   const bar = /function renderCustomTopBar\(\)[\s\S]*?\n  \}/.exec(topbarView)?.[0] ?? "";
   assert.ok(bar, "found renderCustomTopBar");
   assert.match(bar, /controlsLeft/);
-  assert.match(bar, /custom-topbar-controls-left|is-controls-left|controls-left/);
-  // Button order (minimize, maximize, close) stays the same; only the group moves.
-  assert.ok(bar.indexOf("custom-topbar-min-btn") < bar.indexOf("custom-topbar-max-btn"), "minimize before maximize");
-  assert.ok(bar.indexOf("custom-topbar-max-btn") < bar.indexOf("custom-topbar-close"), "maximize before close");
+  assert.match(bar, /custom-topbar-controls controls-style-|controls-left/);
+  // The button order comes from windowControlsOrder(style, side).
+  assert.match(bar, /windowControlsOrder\(style,\s*controlsLeft \? "left" : "right"\)/);
+  assert.match(bar, /custom-topbar-min-btn/);
+  assert.match(bar, /custom-topbar-max-btn/);
+  assert.match(bar, /custom-topbar-close/);
   const mac = /\.custom-topbar\.is-mac\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
   assert.match(mac, /padding-left:\s*78px/);
-  assert.match(css, /\.custom-topbar\.is-controls-left|\.custom-topbar-controls-left|\.custom-topbar\.controls-left/, "left-side controls have CSS");
-  // Left controls pin to the left edge (order -1 or fixed) and the bar pads
-  // 3×44px so the brand does not slide underneath them.
-  const leftBar = /\.custom-topbar\.controls-left\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
-  assert.match(leftBar, /padding-left:\s*132px/, "bar clears the 3×44px buttons");
   const leftControls = /\.custom-topbar-controls\.controls-left\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
-  assert.match(leftControls, /order:\s*-1|position:\s*fixed|left:\s*0/, "controls sit at the left edge");
-  assert.match(css, /#app\.has-custom-topbar\.controls-left \.content\s*\{[^}]*padding-left:\s*132px/, "content leaves room for the left controls");
+  assert.match(leftControls, /order:\s*-1/, "controls group sits first in the bar");
+});
+
+test("window controls look: styles, button order per look and side, and platform handling", async () => {
+  const { WINDOW_CONTROL_STYLES, normalizeWindowControlsStyle, windowControlsOrder, drawsWindowControls } = await import("../electron/renderer/window-controls.js");
+  assert.deepEqual([...WINDOW_CONTROL_STYLES], ["baseless", "windows", "gnome", "kde", "mac"]);
+  assert.equal(normalizeWindowControlsStyle("kde"), "kde");
+  assert.equal(normalizeWindowControlsStyle("bogus"), "baseless");
+  assert.equal(DEFAULT_UI_PREFS.windowControlsStyle, "baseless");
+  assert.equal(normalizeUiPrefs({ windowControlsStyle: "gnome" }).windowControlsStyle, "gnome");
+  assert.equal(normalizeUiPrefs({ windowControlsStyle: "x" }).windowControlsStyle, "baseless");
+  // Windows / KDE / GNOME on the right: min, max, close.
+  assert.deepEqual(windowControlsOrder("windows", "right"), ["min", "max", "close"]);
+  assert.deepEqual(windowControlsOrder("kde", "right"), ["min", "max", "close"]);
+  assert.deepEqual(windowControlsOrder("gnome", "right"), ["min", "max", "close"]);
+  // GNOME and KDE with left controls: close at the outer (left) edge.
+  assert.deepEqual(windowControlsOrder("gnome", "left"), ["close", "max", "min"]);
+  assert.deepEqual(windowControlsOrder("kde", "left"), ["close", "max", "min"]);
+  // macOS traffic lights: close, min, max (left); flipped on the right.
+  assert.deepEqual(windowControlsOrder("mac", "left"), ["close", "min", "max"]);
+  assert.deepEqual(windowControlsOrder("mac", "right"), ["min", "max", "close"]);
+  // macOS keeps the native lights unless the mac look is chosen.
+  assert.equal(drawsWindowControls("darwin", "baseless"), false);
+  assert.equal(drawsWindowControls("darwin", "mac"), true);
+  assert.equal(drawsWindowControls("linux", "baseless"), true);
+  assert.equal((resolveWindowControlsSide as any)("left", "darwin", "mac"), "left");
+  assert.equal((resolveWindowControlsSide as any)("left", "darwin", "windows"), null);
+  assert.equal((resolveWindowControlsSide as any)("left", "linux", "mac"), "left");
+});
+
+test("left-placed controls sit at the far left of the bar and do not push the rest of the bar or padding the content", () => {
+  const adr = readFileSync(new URL("../docs/adr/0162-linux-window-controls-side.md", import.meta.url), "utf8");
+  // The controls group is ordered first in the bar.
+  assert.match(css, /\.custom-topbar-controls\.controls-left\s*\{[^}]*order:\s*-1/);
+  // The old 132px padding hacks are gone (they shifted brand/nav/tabs 132px
+  // right and padded .content under the sidebar, misaligning the bar).
+  assert.doesNotMatch(css, /\.custom-topbar\.controls-left\s*\{[^}]*padding-left:\s*132px/);
+  assert.doesNotMatch(css, /\.content\s*\{[^}]*padding-left:\s*132px/);
+  assert.match(adr, /left-placed|left/i);
+});
+
+test("window control looks are styled and selectable in Settings", () => {
+  for (const style of ["windows", "gnome", "kde", "mac"]) {
+    assert.match(css, new RegExp(`\\.custom-topbar-controls\\.controls-style-${style}\\b`), `top bar style CSS for ${style}`);
+  }
+  for (const style of ["baseless", "windows", "gnome", "kde", "mac"]) {
+    assert.match(settingsApp, new RegExp(`\\["${style}",`), `Settings offers the ${style} look`);
+  }
+  assert.match(settingsApp, /windowControlsStyle/);
+  assert.match(settingsApp, /settings-win-style-preview/);
+  assert.match(css, /\.settings-win-style-preview\s*\{/);
+  // macOS look on hover: the glyph stays inside its coloured dot (no grey tile).
+  assert.match(css, /\.controls-style-mac \.custom-topbar-btn:hover\s*\{[^}]*background:\s*#ff5f57/);
+  assert.match(css, /\.controls-style-mac \.custom-topbar-min-btn:hover\s*\{[^}]*#28c840/);
+  assert.match(css, /\.controls-style-mac \.custom-topbar-max-btn:hover\s*\{[^}]*#febc2e/);
+  // With controls on the left the brand moves to the far right of the bar.
+  const topbarSrc = readFileSync(new URL("../electron/renderer/features/topbar-view.ts", import.meta.url), "utf8");
+  assert.match(topbarSrc, /brand-right/);
+  assert.match(css, /\.custom-topbar-brand\.brand-right\s*\{[^}]*order:\s*10/);
+  const topbarView = readFileSync(new URL("../electron/renderer/features/topbar-view.ts", import.meta.url), "utf8");
+  assert.match(topbarView, /windowControlsOrder\(style/);
+  assert.match(topbarView, /controls-style-\$\{style\}/);
 });
 
 test("resolveWindowControlsSide is pure and platform-aware", () => {

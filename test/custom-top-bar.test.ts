@@ -101,7 +101,9 @@ test("custom top bar orders brand, sidebar toggle, refresh and search", () => {
   assert.ok(actions.indexOf("renderSidebarSearchButton()") >= 0, "search button in actions");
   assert.ok(actions.indexOf("renderWorkspaceReloadButton()") < actions.indexOf("renderSidebarSearchButton()"), "refresh before search");
   const headerCall = /return el\("header",[\s\S]*?\n    \}, ([^\n]*)\);/.exec(bar)?.[1] ?? "";
-  assert.equal(headerCall, "brand, renderStripNav(), actions, renderHistoryNav(), renderTabBar(), renderAiToggleButton(), controls");
+  // The brand is last in DOM order so controls-left can move it to the far
+  // right via CSS order, while controls-right keeps it at the left.
+  assert.equal(headerCall, "renderStripNav(), actions, renderHistoryNav(), renderTabBar(), renderAiToggleButton(), brand, controls");
   const stripNav = /function renderStripNav\(\)[\s\S]*?\n  \}/.exec(topbarView)?.[0] ?? "";
   assert.ok(stripNav.includes("sidebar-toggle"), "sidebar toggle stays in strip nav");
   assert.ok(!stripNav.includes("nav-back") && !stripNav.includes("nav-forward"), "history buttons are separate");

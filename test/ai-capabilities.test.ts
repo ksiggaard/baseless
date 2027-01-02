@@ -11,8 +11,15 @@ test("model capabilities: vision models, text-only models and unknown endpoints"
   assert.equal(aiModelCapabilities({ provider: "openai", model: "gpt-5" }).canViewImages, true);
   assert.equal(aiModelCapabilities({ provider: "openai", model: "gpt-3.5-turbo" }).canViewImages, false);
   assert.equal(aiModelCapabilities({ provider: "openai", model: "gpt-4" }).canViewImages, false);
+  // DeepSeek's current Flash model (deepseek-flash, the default since deepseek-chat was retired) is vision-capable; V4 Pro is text-only.
+  assert.equal(aiModelCapabilities({ provider: "deepseek", model: "" }).canViewImages, true, "the DeepSeek default model is deepseek-flash");
+  assert.equal(aiModelCapabilities({ provider: "deepseek", model: "deepseek-flash" }).canViewImages, true);
+  assert.equal(aiModelCapabilities({ provider: "deepseek", model: "deepseek-v4-flash" }).canViewImages, true);
+  assert.equal(aiModelCapabilities({ provider: "deepseek", model: "deepseek-v4-pro" }).canViewImages, false);
   assert.equal(aiModelCapabilities({ provider: "deepseek", model: "deepseek-chat" }).canViewImages, false);
+  assert.equal(aiModelCapabilities({ provider: "deepseek", model: "deepseek-reasoner" }).canViewImages, false);
   assert.equal(aiModelCapabilities({ provider: "deepseek", model: "deepseek-vl2" }).canViewImages, true);
+  assert.equal(aiModelCapabilities({ provider: "deepseek", model: "deepseek-custom" }).canViewImages, "unknown", "unknown DeepSeek ids still attempt images");
   assert.equal(aiModelCapabilities({ provider: "claude-cli", model: "" }).canViewImages, false, "the CLI is text-only");
   const compat = aiModelCapabilities({ provider: "openai-compatible", model: "llava:13b", baseUrl: "http://localhost:11434/v1" });
   assert.equal(compat.canViewImages, "unknown");
@@ -25,6 +32,31 @@ test("model capabilities: vision models, text-only models and unknown endpoints"
   assert.match(aiModelCapabilities({ provider: "openai", model: "gpt-3.5-turbo" }).summary, /ask you to describe/i);
   assert.match(aiModelCapabilities({ provider: "openai-compatible", model: "llava:13b" }).summary, /unknown/i);
   assert.match(aiModelCapabilities({ provider: "claude-cli", model: "" }).summary, /text/i);
+});
+
+test("user override: the user can declare their model can or cannot view images", () => {
+  // Auto (default) keeps the built-in table.
+  assert.equal(aiModelCapabilities({ provider: "deepseek", model: "deepseek-chat", imageSupport: "auto" }).canViewImages, false);
+  // User says yes: images are sent even for a model the table calls text-only.
+  const forcedYes = aiModelCapabilities({ provider: "deepseek", model: "deepseek-v4-pro", imageSupport: "yes" });
+  assert.equal(forcedYes.canViewImages, true);
+  assert.equal(forcedYes.source, "user");
+  assert.match(forcedYes.summary, /you set/i);
+  // User says no: attachments are dropped even for a model the table calls vision-capable.
+  const forcedNo = aiModelCapabilities({ provider: "anthropic", model: "claude-sonnet-4-5", imageSupport: "no" });
+  assert.equal(forcedNo.canViewImages, false);
+  assert.equal(forcedNo.source, "user");
+  assert.match(forcedNo.summary, /you set/i);
+  assert.equal(aiModelCapabilities({ provider: "openai-compatible", model: "m", imageSupport: "yes" }).canViewImages, true);
+  assert.equal(prepareMessagesForCapability([{ role: "user", content: "x", attachments: [{ mime: "image/png", data: "aGk=" }] }], forcedNo).omittedImages, 1);
+  assert.equal(prepareMessagesForCapability([{ role: "user", content: "x", attachments: [{ mime: "image/png", data: "aGk=" }] }], forcedYes).omittedImages, 0);
+  // Claude CLI cannot carry image bytes regardless of the override.
+  const cli = aiModelCapabilities({ provider: "claude-cli", model: "", imageSupport: "yes" });
+  assert.equal(cli.canViewImages, false);
+  assert.match(cli.summary, /text/i);
+  // Unknown values fall back to auto.
+  assert.equal(aiModelCapabilities({ provider: "deepseek", model: "deepseek-chat", imageSupport: "bogus" }).canViewImages, false);
+  assert.equal(aiModelCapabilities({ provider: "deepseek", model: "deepseek-chat", imageSupport: "bogus" }).source, "model");
 });
 
 test("capability prompt tells the assistant whether it can see images and to tell the user", () => {

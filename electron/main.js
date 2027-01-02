@@ -284,8 +284,10 @@ function uiPrefsInfo(targetWindow = null) {
     ...prefs,
     defaultAuthor: defaultAuthorName(),
     canHideAppMenu: process.platform !== "darwin",
-    windowControlsSide: process.platform === "linux" && prefs.windowControlsSide === "left" ? "left" : "right",
+    windowControlsSide: (process.platform === "linux" || (process.platform === "darwin" && prefs.windowControlsStyle === "mac")) && prefs.windowControlsSide === "left" ? "left" : (process.platform === "darwin" ? null : "right"),
+    windowControlsStyle: prefs.windowControlsStyle || "baseless",
     canChooseWindowControlsSide: process.platform === "linux",
+    drawsWindowControls: process.platform !== "darwin" || prefs.windowControlsStyle === "mac",
     customTopBarActive: active,
     customTopBarRestartRequired: prefs.customTopBar !== active,
   };

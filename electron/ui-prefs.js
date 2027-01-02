@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { normalizeImageQuality } from "./image-compress.js";
 
-export const DEFAULT_UI_PREFS = Object.freeze({ hideAppMenu: false, customTopBar: false, windowControlsSide: "right", author: "", imageQuality: 80, mcpEnabled: false, mcpWritesEnabled: false, webServerEnabled: false });
+export const DEFAULT_UI_PREFS = Object.freeze({ hideAppMenu: false, customTopBar: false, windowControlsSide: "right", windowControlsStyle: "baseless", author: "", imageQuality: 80, mcpEnabled: false, mcpWritesEnabled: false, webServerEnabled: false });
 /** Menu accelerator that toggles the application menu bar (Linux/Windows). */
 export const APP_MENU_TOGGLE_ACCELERATOR = "CmdOrCtrl+Shift+M";
 
@@ -17,6 +17,7 @@ export function normalizeUiPrefs(raw) {
     hideAppMenu: o.hideAppMenu === true,
     customTopBar: o.customTopBar === true,
     windowControlsSide: o.windowControlsSide === "left" ? "left" : "right",
+    windowControlsStyle: ["baseless", "windows", "gnome", "kde", "mac"].includes(o.windowControlsStyle) ? o.windowControlsStyle : "baseless",
     author: typeof o.author === "string" ? o.author.trim() : "",
     imageQuality: normalizeImageQuality(o.imageQuality),
     mcpEnabled: o.mcpEnabled === true,

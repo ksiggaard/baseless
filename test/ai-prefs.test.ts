@@ -35,8 +35,14 @@ test("AI is off by default with a known provider and no key exposed", () => {
   assert.doesNotMatch(JSON.stringify(pub), /sk-secret/);
   assert.equal(effectiveAiModel({ provider: "anthropic" }), "claude-sonnet-4-5");
   assert.equal(effectiveAiModel({ provider: "openai" }), "gpt-4.1-mini");
-  assert.equal(effectiveAiModel({ provider: "deepseek" }), "deepseek-chat");
+  assert.equal(effectiveAiModel({ provider: "deepseek" }), "deepseek-flash");
   assert.equal(effectiveAiModel({ provider: "anthropic", model: "custom-model" }), "custom-model");
+  // imageSupport: "auto" (default) | "yes" | "no".
+  assert.equal(def.imageSupport, "auto");
+  assert.equal(normalizeAiPrefs({ imageSupport: "yes" }).imageSupport, "yes");
+  assert.equal(normalizeAiPrefs({ imageSupport: "no" }).imageSupport, "no");
+  assert.equal(normalizeAiPrefs({ imageSupport: "bogus" }).imageSupport, "auto");
+  assert.equal(publicAiPrefs({ ...def, imageSupport: "no" }).imageSupport, "no");
 });
 
 test("mergeAiPrefs keeps fields, supports clearing and keeps provider valid", () => {
@@ -53,6 +59,9 @@ test("mergeAiPrefs keeps fields, supports clearing and keeps provider valid", ()
   assert.equal(mergeAiPrefs(kept, { panelPosition: "right" }).panelPosition, "right");
   assert.equal(mergeAiPrefs(kept, { panelPosition: "bogus" }).panelPosition, "auto");
   assert.equal(normalizeAiPrefs({ panelPosition: "left" }).panelPosition, "auto");
+  assert.equal(mergeAiPrefs(kept, { imageSupport: "yes" }).imageSupport, "yes");
+  assert.equal(mergeAiPrefs({ ...kept, imageSupport: "no" }, { imageSupport: "auto" }).imageSupport, "auto");
+  assert.equal(mergeAiPrefs(kept, { imageSupport: "nope" }).imageSupport, "auto");
 });
 
 test("validateAiConfig requires an API key or base URL depending on provider", () => {

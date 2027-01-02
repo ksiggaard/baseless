@@ -2,6 +2,7 @@ export interface UiPrefs {
   hideAppMenu: boolean;
   customTopBar: boolean;
   windowControlsSide: "left" | "right";
+  windowControlsStyle: "baseless" | "windows" | "gnome" | "kde" | "mac";
   author: string;
   imageQuality: number;
   mcpEnabled: boolean;

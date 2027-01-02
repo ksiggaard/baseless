@@ -105,7 +105,9 @@ the page frontmatter. Questions are normal blocks separated by standalone
   are shown in the clean order in the preview and can be edited as one item
   per line in **⚙ Question settings** (or in the focused preview's inline
   list). When a question opens, the items are presented shuffled; players
-  drag (or use ↑/↓) to arrange them and **Submit order**. **Scoring** is
+  drag the ☰ handle of a row (or the row itself; on a phone drag the handle
+  or press and hold the row) and drop it where it belongs, then **Submit
+  order**. **Scoring** is
   **Only correct order gets points** (`"scoring": "exact"`, default) or
   **Points by correct order items** (`"scoring": "partial"`: points × the
   share of items sitting in their correct position). Ordering questions do
@@ -126,10 +128,15 @@ the page frontmatter. Questions are normal blocks separated by standalone
   the correct date (`1989`, `"1969-07"`, `"1969-07-20"`, `"1960s"`, or the
   decade for a century), and optional `min`/`max` set the timeline range
   (a friendly range is derived around the answer when omitted). Players pick
-  with a playful animated **calendar scroll-wheel picker** — one column per
-  precision unit (century → decade → year → month → day) that you swipe,
+  with a playful animated **calendar scroll-wheel picker** — one wheel per
+  part the question asks for (a century question has one century wheel, a
+  decade question one decade wheel, a year question one year wheel, a month
+  question year + month, a day question year + month + day) that you swipe,
   scroll, or tap to roll, with a big live readout showing the exact date you
-  are picking (e.g. *July 20, 1969*), plus − / + step buttons. On a phone the
+  are picking (e.g. *July 20, 1969*), plus − / + step buttons. Picking a
+  value in one wheel keeps the rest of the pick (changing the year keeps the
+  month and day; a day past the end of a newly chosen month is clamped to the
+  last day). On a phone the
   wheels snap row to row with a tick sound and a light haptic buzz; the host
   shows the same wheel picker for the local player (offline presenter shows
   ◀ / ▶ column buttons). The host and phone reveal the correct date and each

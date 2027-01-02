@@ -35,6 +35,22 @@ function isOpenAiVision(model) {
 }
 
 /**
+ * DeepSeek capability (as of the V4.1 generation): the default `deepseek-flash`
+ * accepts images natively, while `deepseek-v4-pro` does not; legacy
+ * `deepseek-chat`/`deepseek-reasoner` (retired text aliases) do not; `*-vl`/
+ * `*vision*` models do. Other DeepSeek names are unknown (images attempted).
+ */
+function isDeepSeekVision(model) {
+  const m = String(model || "").trim();
+  if (!m) return true; // the default model is deepseek-flash, which is multimodal
+  if (/v4-pro\b/i.test(m)) return false;
+  if (/^deepseek-(chat|reasoner)$/i.test(m)) return false;
+  if (/vl|vision/i.test(m)) return true;
+  if (/flash/i.test(m)) return true;
+  return null;
+}
+
+/**
  * Resolve the image-viewing capability of the configured AI model.
  * Returns `{ provider, model, canViewImages: boolean | "unknown", known,
  * summary, short }`:
@@ -44,6 +60,13 @@ function isOpenAiVision(model) {
  * - `"unknown"` — an endpoint/model not in the known table; images are sent
  *   and the user is told the capability is unknown.
  * `known` is false only for the unknown case.
+ *
+ * `prefs.imageSupport` lets the user override the table: `"yes"`/`"no"` forces
+ * the answer (`source: "user"`), `"auto"` (or blank) uses the built-in table
+ * (`source: "model"`). The Claude CLI is always text-only — it never carries
+ * image bytes. When images are sent and the model turns out not to accept
+ * them, the provider error is reported to the user (callProvider); the user
+ * can then set image support to No or pick a vision model.
  */
 export function aiModelCapabilities(prefs) {
   const p = normalizeAiPrefs(prefs);
@@ -63,22 +86,29 @@ export function aiModelCapabilities(prefs) {
     const vision = isOpenAiVision(model);
     canViewImages = vision === null ? "unknown" : vision;
   } else if (provider === "deepseek") {
-    canViewImages = /vl|vision/i.test(String(model || ""));
+    const vision = isDeepSeekVision(model);
+    canViewImages = vision === null ? "unknown" : vision;
   } else {
     canViewImages = "unknown";
+  }
+  let source = "model";
+  if (provider !== "claude-cli" && (p.imageSupport === "yes" || p.imageSupport === "no")) {
+    canViewImages = p.imageSupport === "yes";
+    source = "user";
   }
   const known = canViewImages !== "unknown";
   const short = canViewImages === true
     ? "Can view images"
     : canViewImages === false ? "Cannot view images" : "Image support unknown";
+  const suffix = source === "user" ? " (you set this in Settings → AI)" : "";
   const summary = canViewImages === true
-    ? `${label} ${model || "(default model)"}: can view images (attachments are analysed by the model).`
+    ? `${label} ${model || "(default model)"}: can view images (attachments are analysed by the model)${suffix}.`
     : canViewImages === false
       ? (provider === "claude-cli"
         ? `Claude CLI can only receive text, so it cannot view attached images.`
-        : `${label} ${model || "(default model)"}: cannot view images — the assistant will tell you and ask you to describe the media.`)
+        : `${label} ${model || "(default model)"}: cannot view images — the assistant will tell you and ask you to describe the media${suffix}.`)
       : `${label} ${model || "(model)"} is not in the known model list; images are sent, but whether the model can see them is unknown.`;
-  return { ...base, canViewImages, known, short, summary };
+  return { ...base, canViewImages, known, source, short, summary };
 }
 
 /** True when images should be sent to the provider (vision or unknown). */

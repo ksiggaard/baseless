@@ -1,6 +1,6 @@
 # ADR-0156: AI assistant image attachments and model capability awareness
 
-- **Status:** accepted
+- **Status:** accepted (capability table and DeepSeek provider amended by ADR-0167)
 - **Date:** 2027-01-01
 - **Deciders:** Kasper (project owner), implementation agent
 - **Relates:** ADR-0031 (optional AI assistant), ADR-0053 (AI modes), ADR-0095 (feature playbook)
@@ -36,7 +36,10 @@ the user what the actual configured model can do.
   - OpenAI vision models (`gpt-4o`, `gpt-4.1`, `gpt-4-turbo`, `gpt-4-vision`,
     `gpt-5`, `o1`/`o3`/`o4`): yes; known text-only (`gpt-3.5`, `gpt-4`,
     `o1-mini`): no; other OpenAI names: unknown;
-  - DeepSeek `*-vl`/vision models: yes, others: no;
+  - DeepSeek `*-vl`/vision and `*-flash` models (including the default
+    `deepseek-flash`): yes; `deepseek-v4-pro` and the retired text aliases
+    `deepseek-chat`/`deepseek-reasoner`: no; other names: unknown
+    (superseded in part by ADR-0167);
   - `claude-cli`: no (text-only stdin); `openai-compatible`: unknown.
   Unknown models still receive images (attempted) and are labelled unknown.
 - **Runtime behaviour**: the main `ai:chat` handler passes the capability

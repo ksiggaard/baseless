@@ -1,6 +1,6 @@
 # ADR-0162: Configurable window controls side on Linux
 
-- **Status:** accepted
+- **Status:** accepted (left-side layout and button looks amended by ADR-0169)
 - **Date:** 2027-01-01
 - **Deciders:** Kasper (project owner)
 

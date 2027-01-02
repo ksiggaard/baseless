@@ -237,8 +237,13 @@ When nothing is open, the welcome page shows a few theme preview cards
   restarting Baseless; when a restart is needed, the card offers a **Restart
   Baseless** button. On Linux, **Window controls** lets you put the minimize,
   maximize and close buttons on the **Left** or **Right** side of the custom
-  top bar (right by default; some distributions place them on the left). It
-  applies immediately without restarting.
+  top bar (right by default; some distributions place them on the left). With
+  controls on the left the Baseless brand moves to the far right of the bar.
+  **Window controls look** chooses the button style: **Baseless** (flat, the
+  default), **Windows**, **GNOME**, **KDE** or **macOS** (traffic-light dots);
+  GNOME, KDE and macOS put the close button at the outer edge when the
+  controls are on the left, matching those desktops. Both choices apply
+  immediately without restarting.
 - Use the **View** menu or shortcuts for zoom in (`Ctrl/Cmd + =`), zoom out
   (`Ctrl/Cmd + -`) and reset zoom (`Ctrl/Cmd + 0`). Zoom runs from 50% to
   300% and is remembered for this installation.

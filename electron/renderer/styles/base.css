@@ -158,21 +158,10 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: 0 6px; }
 .items { display: flex; flex-direction: column; gap: 2px; }
 .sidebar-row { position: relative; display: flex; align-items: center; border-radius: 6px; padding-left: var(--tree-depth, 0px); isolation: isolate; }
-.sidebar-row::after {
-  content: ""; position: absolute; inset: 0; border-radius: 6px; pointer-events: none; z-index: 0;
-  background: linear-gradient(to right, var(--hover) 0, var(--hover) calc(100% - 60px), var(--panel) calc(100% - 28px));
-  opacity: 0; transition: opacity .12s ease;
-}
-.sidebar-row:hover::after, .sidebar-row:focus-within::after { opacity: 1; }
+.sidebar-row:hover { background: var(--hover); }
 .sidebar-row.active { background: var(--selected); }
-.sidebar-row.active::after {
-  background: linear-gradient(to right, var(--selected) 0, var(--selected) calc(100% - 60px), var(--panel) calc(100% - 28px));
-}
-.sidebar-row.active:hover::after { opacity: 1; }
-.sidebar-row.active:not(:focus-within)::after { display: none; }
-.sidebar-row.active:focus-within::after { display: block; }
-/* Text/icons stay inside the .item; the fade sits above .item and fades to
-   the opaque panel colour, so it cleanly hides the title under the actions. */
+/* Text/icons stay inside the .item; the action scrim sits above .item and
+   below the "+" / "⋮" buttons so they hide the title behind them. */
 .item { position: relative; z-index: 1; }
 .sidebar-actions { z-index: 2; }
 .sidebar-icon-wrap { position: relative; width: 18px; height: 18px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
@@ -193,10 +182,17 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 }
 .item .kind { color: var(--muted); font-size: 11px; margin-left: auto; }
 .sidebar-actions { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: none; gap: 2px; align-items: center; z-index: 2; }
+/* Scrim behind the hover actions: transparent on the left, the sidebar hover
+   colour at full opacity on the right (hides the row title under the buttons). */
+.sidebar-actions::before {
+  content: ""; position: absolute; top: -2px; bottom: -2px; left: -20px; right: -4px; z-index: 0;
+  pointer-events: none; border-radius: 0 6px 6px 0;
+  background: linear-gradient(to right, transparent 0, color-mix(in srgb, var(--hover) 100%, transparent) 20px, color-mix(in srgb, var(--hover) 100%, transparent) 100%);
+}
 .sidebar-row:hover .sidebar-actions, .sidebar-row:focus-within .sidebar-actions { display: flex; }
 .sidebar-row:hover .item .kind { visibility: hidden; }
-.sidebar-ctl { background: transparent; border: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: 14px; width: 20px; height: 22px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; }
-.sidebar-ctl:hover { color: var(--text); background: var(--chip); }
+.sidebar-ctl { position: relative; z-index: 1; background: transparent; border: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: 14px; width: 20px; height: 22px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; }
+.sidebar-ctl:hover { color: var(--text); background: var(--hover); }
 .sidebar-ctl.sidebar-dots { font-size: 14px; letter-spacing: -1px; }
 .sidebar-menu { position: fixed; z-index: 70; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; width: 210px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); display: flex; flex-direction: column; max-height: calc(100vh - 16px); overflow-y: auto; }
 .sidebar-menu-item { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text); text-align: left; padding: 6px 10px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
@@ -249,13 +245,20 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .page-menu-item.danger:hover { background: color-mix(in srgb, var(--danger) 14%, var(--panel)); }
 .page-menu-check { width: 14px; color: var(--accent); font-size: 12px; flex-shrink: 0; }
 /* Optional custom window top bar (Settings → Application → Window top bar). */
-#app.has-custom-topbar { padding-top: 36px; }
+#app.has-custom-topbar { padding-top: 36px; position: relative; }
+/* Window controls on the left: a background panel behind the button strip
+   aligns it with the sidebar below (same width, no seam); the controls sit
+   on top of it. */
+#app.has-custom-topbar.controls-left::before { content: ""; position: absolute; top: 0; left: 0; width: var(--sidebar-width, 250px); height: 36px; background: var(--panel); border-bottom: 1px solid var(--line); pointer-events: none; z-index: 179; }
 .custom-topbar { position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 180; display: flex; align-items: center; gap: 6px; padding: 0 0 0 10px; background: var(--topbar); border-bottom: 1px solid var(--line); color: var(--text); -webkit-app-region: drag; user-select: none; }
 .custom-topbar.is-mac { padding-left: 78px; padding-right: 8px; }
-.custom-topbar.controls-left { padding-left: 132px; }
-.custom-topbar-controls.controls-left { order: -1; }
-#app.has-custom-topbar.controls-left .content { padding-left: 132px; }
+/* Window controls on the left: the controls group is first in the bar, the
+   vertical divider after the sidebar is not drawn while the controls sit
+   over that edge, and the content keeps its own width. */
 .custom-topbar-brand { display: flex; align-items: center; gap: 8px; min-width: 0; padding-right: 2px; font-size: 12.5px; flex: 0 1 auto; }
+/* With controls on the left the brand sits at the far right edge of the bar
+   (after the AI toggle), so the left strip stays only the buttons. */
+.custom-topbar-brand.brand-right { order: 10; padding-left: 4px; padding-right: 10px; }
 .custom-topbar-mark { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; color: var(--accent); flex: none; }
 .custom-topbar-mark svg { display: block; width: 18px; height: 18px; }
 .custom-topbar-title { font-weight: 650; color: var(--text); flex: none; }
@@ -270,10 +273,48 @@ body.resizing-sidebar * { cursor: col-resize !important; user-select: none !impo
 .custom-topbar .custom-topbar-actions .sidebar-icon-btn { width: 28px; height: 28px; }
 .custom-topbar-spacer { flex: 1; min-width: 8px; align-self: stretch; }
 .custom-topbar-controls { display: flex; align-self: stretch; flex: none; -webkit-app-region: no-drag; }
+.custom-topbar-controls { order: 2; }
+.custom-topbar-controls.controls-left { order: -1; position: relative; z-index: 181; }
 .custom-topbar-btn { width: 44px; height: 100%; border: 0; border-radius: 0; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; font: inherit; -webkit-app-region: no-drag; transition: background .1s, color .1s; }
 .custom-topbar-btn .mi { font-size: 16px; }
 .custom-topbar-btn:hover { background: var(--hover); color: var(--text); }
 .custom-topbar-close:hover { background: #c42b1c; color: #fff; }
+
+/* Window control looks (Settings → Application → Window controls style). */
+/* Windows: square 46×32 caption buttons, close hovers red. */
+.custom-topbar-controls.controls-style-windows { align-items: center; }
+.custom-topbar-controls.controls-style-windows .custom-topbar-btn { width: 46px; height: 32px; }
+.custom-topbar-controls.controls-style-windows .custom-topbar-btn:hover { background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); }
+.custom-topbar-controls.controls-style-windows .custom-topbar-close:hover { background: #c42b1c; color: #fff; }
+
+/* GNOME (/ Adwaita): round 24px buttons in a compact pill cluster. */
+.custom-topbar-controls.controls-style-gnome { align-items: center; gap: 8px; padding: 0 10px; }
+.custom-topbar-controls.controls-style-gnome .custom-topbar-btn { width: 24px; height: 24px; border-radius: 50%; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+.custom-topbar-controls.controls-style-gnome .custom-topbar-btn .mi { font-size: 13px; }
+.custom-topbar-controls.controls-style-gnome .custom-topbar-btn:hover { background: color-mix(in srgb, var(--text) 22%, transparent); }
+.custom-topbar-controls.controls-style-gnome .custom-topbar-close:hover { background: #e01b24; color: #fff; }
+
+/* KDE Breeze: circular 22px buttons with a soft hover ring. */
+.custom-topbar-controls.controls-style-kde { align-items: center; gap: 6px; padding: 0 10px; }
+.custom-topbar-controls.controls-style-kde .custom-topbar-btn { width: 26px; height: 26px; border-radius: 50%; color: var(--text); }
+.custom-topbar-controls.controls-style-kde .custom-topbar-btn .mi { font-size: 14px; }
+.custom-topbar-controls.controls-style-kde .custom-topbar-btn:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.custom-topbar-controls.controls-style-kde .custom-topbar-close:hover { background: #e01b24; box-shadow: 0 0 0 1px #e01b24; color: #fff; }
+
+/* macOS traffic lights: 12px coloured dots, close/min/max order. */
+.custom-topbar-controls.controls-style-mac { align-items: center; gap: 8px; padding: 0 12px; }
+.custom-topbar-controls.controls-style-mac .custom-topbar-btn { width: 13px; height: 13px; min-width: 13px; flex: none; border-radius: 50%; color: transparent; background: #ff5f57; }
+.custom-topbar-controls.controls-style-mac .custom-topbar-close { background: #ff5f57; }
+.custom-topbar-controls.controls-style-mac .custom-topbar-max-btn { background: #febc2e; }
+.custom-topbar-controls.controls-style-mac .custom-topbar-min-btn { background: #28c840; }
+.custom-topbar-controls.controls-style-mac .custom-topbar-btn .mi { font-size: 9px; color: inherit; }
+/* Hover: the glyph appears inside the same coloured dot (the dot is the
+   button box, so no separate hover tile shows through). */
+.custom-topbar-controls.controls-style-mac .custom-topbar-btn:hover { color: rgba(0, 0, 0, 0.62); background: #ff5f57; }
+.custom-topbar-controls.controls-style-mac .custom-topbar-min-btn:hover { background: #28c840; }
+.custom-topbar-controls.controls-style-mac .custom-topbar-max-btn:hover { background: #febc2e; }
+/* On macOS the bar leaves room for the native traffic lights (left). */
+.custom-topbar.controls-style-mac.is-mac { padding-left: 78px; }
 @media (max-width: 900px) {
   .custom-topbar-title { display: none; }
 }

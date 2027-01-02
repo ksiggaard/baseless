@@ -1002,7 +1002,16 @@ export function checkQuizPage(pageData = {}) {
     correctCount: q.correctCount,
     ...(ask === "number" ? { answer: q.answer, unit: q.unit, step: q.step, min: q.min, max: q.max, thousands: q.thousands, decimals: q.decimals, input: q.input } : {}),
     ...(ask === "ordering" ? { items: q.items.map((it) => it.text), scoring: q.scoring } : {}),
-    ...(ask === "date" ? { precision: q.precision, answer: q.answer ? formatDateAnswer(q.answer.year, q.answer.month, q.answer.day, q.precision) : "", min: q.min, max: q.max } : {}),
+    ...(ask === "date" ? {
+      precision: q.precision,
+      // The raw answer (e.g. "1989", "1960s", "1969-07-20") plus the parsed
+      // target date formatted at the question's precision. Never format the
+      // raw string as if it were a parsed date object — String("1989").year
+      // is undefined, which used to print "NaN".
+      answer: q.answer == null ? "" : q.answer,
+      target: q.parsedDate ? formatDateAnswer(q.parsedDate.year, q.parsedDate.month, q.parsedDate.day, q.precision) : "",
+      min: q.min, max: q.max,
+    } : {}),
     hasDelimiter: q.hasDelimiter,
     timeLimit: q.timeLimit,
     answerDelay: q.answerDelay,
@@ -1460,12 +1469,41 @@ export function datePickerStep(question = {}, value, direction = 1) {
   return normalizePickedDate(question, snapDateYear(start + dir * step, precision));
 }
 
+/**
+ * Pick `value` in one picker column, keeping all the other parts of the
+ * current pick: changing the year keeps month/day, changing the month keeps
+ * the year and clamps the day to the month length, etc. The result is
+ * normalized to the question's precision/range; an invalid pick returns the
+ * current value unchanged.
+ */
+export function datePickerPick(question = {}, value, field = "year", nextValue) {
+  const precision = DATE_PRECISIONS.includes(question.precision) ? question.precision : "year";
+  const cur = datePickerState(question, value).parsed;
+  const n = Math.trunc(Number(nextValue));
+  if (!Number.isFinite(n)) return datePickerState(question, value).value;
+  const y = field === "century" ? Math.floor(n / 100) * 100
+    : field === "decade" ? Math.floor(n / 10) * 10
+      : field === "year" ? n : cur.year;
+  const m = field === "month" ? Math.max(1, Math.min(12, n)) : cur.month;
+  const rawDay = field === "day" ? Math.max(1, n) : cur.day;
+  const d = Math.min(rawDay, daysInDateMonth(y, m));
+  const str = precision === "day" ? `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`
+    : precision === "month" ? `${y}-${String(m).padStart(2, "0")}`
+      : String(y);
+  const parsed = parseDateAnswer(str);
+  if (!parsed) return datePickerState(question, value).value;
+  return normalizePickedDate(question, str);
+}
+
 /** Inclusive year bounds of the picker's year column: the timeline range,
  *  with derived bounds aligned down/up to the precision grid. */
 export function datePickerYearRange(question = {}) {
   const precision = DATE_PRECISIONS.includes(question.precision) ? question.precision : "year";
   const tl = dateTimelineRange(question);
   let min = tl.min, max = tl.max;
+  // Align the bounds to the precision grid: the first selectable unit is the
+  // one containing min and the last is the one containing max (a "1910–1969"
+  // range offers 1910s … 1960s, not one decade past the end).
   if (precision === "century") { min = Math.floor(min / 100) * 100; max = Math.floor(max / 100) * 100; }
   else if (precision === "decade") { min = Math.floor(min / 10) * 10; max = Math.floor(max / 10) * 10; }
   if (max < min) max = min;
@@ -1502,9 +1540,12 @@ export function datePickerState(question = {}, value = null) {
   const rawParsed = parseDateAnswer(value);
   const parsed = rawParsed && rawParsed.year >= tl.min && rawParsed.year <= tl.max ? rawParsed : parseDateAnswer(canonical);
   const y = parsed.year, month = parsed.month, day = parsed.day;
-  const fields = ["century", "decade", "year", "month", "day"];
-  const upTo = fields.indexOf(precision);
-  const wanted = fields.slice(0, upTo + 1);
+  // One wheel per calendar part the question asks for: century/decade questions
+  // pick just that unit (century → one wheel, decade → one wheel); year, month
+  // and day questions get year (+ month) (+ day).
+  const wanted = precision === "century" || precision === "decade"
+    ? [precision]
+    : ["year", "month", "day"].slice(0, ["year", "month", "day"].indexOf(precision) + 1);
   const years = datePickerYearRange(question);
   const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const dayCount = daysInDateMonth(y, month);
@@ -1513,18 +1554,13 @@ export function datePickerState(question = {}, value = null) {
     if (field === "century") {
       const start = Math.floor(years.min / 100) * 100;
       const end = Math.floor(years.max / 100) * 100;
-      for (let v = start; v <= end; v += 100) items.push({ value: v, label: `${v}s` });
-      const selected = Math.floor(y / 100) * 100;
-      items = items.map((it) => ({ ...it, selected: it.value === selected }));
+      for (let v = start; v <= end; v += 100) items.push({ value: v, label: `${v}s`, selected: v === Math.floor(y / 100) * 100 });
     } else if (field === "decade") {
       const start = Math.floor(years.min / 10) * 10;
       const end = Math.floor(years.max / 10) * 10;
-      for (let v = start; v <= end; v += 10) items.push({ value: v, label: `${v}s` });
-      const selected = Math.floor(y / 10) * 10;
-      items = items.map((it) => ({ ...it, selected: it.value === selected }));
+      for (let v = start; v <= end; v += 10) items.push({ value: v, label: `${v}s`, selected: v === Math.floor(y / 10) * 10 });
     } else if (field === "year") {
-      for (let v = years.min; v <= years.max; v++) items.push({ value: v, label: String(v) });
-      items = items.map((it) => ({ ...it, selected: it.value === y }));
+      for (let v = years.min; v <= years.max; v++) items.push({ value: v, label: String(v), selected: v === y });
     } else if (field === "month") {
       items = monthNames.map((label, i) => ({ value: i + 1, label, selected: i + 1 === month }));
     } else {
@@ -1536,8 +1572,6 @@ export function datePickerState(question = {}, value = null) {
       value: field === "century" ? Math.floor(y / 100) * 100 : field === "decade" ? Math.floor(y / 10) * 10 : field === "year" ? y : field === "month" ? month : day,
       items: items.map((it, i) => ({ ...it, index: i, offset: i - selIdx })),
       selectedIndex: selIdx,
-      // Highlight the coarse units containing the wider pick (1900s/1960s) only
-      // on the finest column; the coarser columns show the snapped pick.
       limit: field === "year" ? years : null,
     };
   });

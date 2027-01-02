@@ -482,6 +482,39 @@ th.th-sortable.sorted { color: var(--text); }
 .settings-regional-row:last-of-type { border-bottom: 0; }
 .settings-regional-label { display: flex; flex-direction: column; font-size: 13px; color: var(--text); flex: 1 1 180px; min-width: 0; }
 .settings-regional-hint { font-size: 11px; color: var(--muted); }
+/* Inside the style block the label spans the full width (it is not a flex row item). */
+.settings-win-style-block .settings-regional-label { flex: none; }
+/* Window controls look chooser: one card per style with a mini preview of the buttons. */
+.settings-win-style-block { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
+.settings-win-style-grid { display: flex; gap: 8px; flex-wrap: wrap; }
+.settings-win-style { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 10px 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-alt); color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; transition: border-color .12s, background .12s; }
+.settings-win-style:hover { border-color: var(--line-strong); color: var(--text); }
+.settings-win-style.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel-alt)); color: var(--text); }
+.settings-win-style-preview { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 4px; border-radius: 5px; background: var(--topbar, var(--bg)); }
+.settings-win-style-dot { display: inline-flex; align-items: center; justify-content: center; }
+.settings-win-style-name { font-weight: 600; }
+/* Baseless: flat square marks. */
+.preview-baseless .settings-win-style-dot { width: 13px; height: 13px; border-radius: 3px; background: transparent; color: var(--muted); }
+.preview-baseless .dot-close::before { content: "×"; font-size: 13px; line-height: 1; }
+.preview-baseless .dot-min::before { content: "−"; font-size: 13px; line-height: 1; }
+.preview-baseless .dot-max::before { content: "□"; font-size: 10px; line-height: 1; }
+/* Windows: square caption bars, close red. */
+.preview-windows { gap: 0; padding: 0; overflow: hidden; }
+.preview-windows .settings-win-style-dot { width: 24px; height: 22px; }
+.preview-windows .dot-close { background: #c42b1c; color: #fff; }
+.preview-windows .dot-close::before { content: "×"; font-size: 12px; line-height: 1; }
+.preview-windows .dot-min::before { content: "—"; font-size: 11px; line-height: 1; }
+.preview-windows .dot-max::before { content: "□"; font-size: 10px; line-height: 1; }
+/* GNOME: round cluster. */
+.preview-gnome .settings-win-style-dot { width: 14px; height: 14px; border-radius: 50%; background: color-mix(in srgb, var(--text) 45%, transparent); }
+.preview-gnome .dot-close { background: #e01b24; }
+/* KDE: round with rings. */
+.preview-kde .settings-win-style-dot { width: 14px; height: 14px; border-radius: 50%; background: transparent; border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+.preview-kde .dot-close { border-color: #e01b24; background: color-mix(in srgb, #e01b24 22%, transparent); }
+/* macOS: traffic lights. */
+.preview-mac .dot-close { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.preview-mac .dot-min { width: 12px; height: 12px; border-radius: 50%; background: #febc2e; }
+.preview-mac .dot-max { width: 12px; height: 12px; border-radius: 50%; background: #28c840; }
 .settings-select { width: 220px; max-width: 100%; min-width: 0; margin: 0; }
 .settings-regional-row > .settings-select,
 .settings-regional-row > .settings-select-wrap,

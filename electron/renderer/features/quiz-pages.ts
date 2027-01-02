@@ -1,5 +1,5 @@
 // Quiz pages: live preview/settings panel and animated desktop host player.
-import { isQuizPageData, splitQuestions, isRoundSettings, parseQuizPage, enrichQuizMedia, updateQuestionSettings, updateQuestionSettingsByQuestion, updateRoundSettings, updateRoundSettingsAt, removeQuestion, shuffleQuestionAnswers, renderQuizPromptHtml, splitPromptBlocks, quizAnswerExpectation, quizAskType, quizIntroMeta, formatGuessNumber, numberSliderRange, dateTimelineRange, datePickerState, datePickerStep, formatDateAnswer, dateDistanceMs, formatDateDistance, DATE_PRECISIONS, parseDateAnswer, scoreOrderingAnswer, orderingItemIds } from "../quiz-model.js";
+import { isQuizPageData, splitQuestions, isRoundSettings, parseQuizPage, enrichQuizMedia, updateQuestionSettings, updateQuestionSettingsByQuestion, updateRoundSettings, updateRoundSettingsAt, removeQuestion, shuffleQuestionAnswers, renderQuizPromptHtml, splitPromptBlocks, quizAnswerExpectation, quizAskType, quizIntroMeta, formatGuessNumber, numberSliderRange, dateTimelineRange, datePickerState, datePickerStep, datePickerPick, formatDateAnswer, dateDistanceMs, formatDateDistance, DATE_PRECISIONS, parseDateAnswer, scoreOrderingAnswer, orderingItemIds } from "../quiz-model.js";
 import { resolveSlideshowTheme } from "../themes.js";
 import { youtubeEmbedSrc } from "../link-block.js";
 import { createQuizRoom, INTRO_DEFAULT_MS } from "../../web-server/quiz-room.js";
@@ -2280,38 +2280,43 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
               localOrder = order;
               const listWrap = el("div", { class: "quiz-player-ordering quiz-pop", "data-role": "ordering-list" });
               const setOrder = (next: string[]) => { order = next; localOrder = order; paintOrdering(); };
+              // Each row has a drag handle: drag it (or the row) to reorder, drop
+              // on another row to place it there. No up/down buttons.
+              const moveOrderItem = (from: string, targetId: string) => {
+                if (!from || !targetId || from === targetId) return false;
+                const rest = order.filter((x: string) => x !== from);
+                if (!rest.includes(targetId)) return false;
+                rest.splice(rest.indexOf(targetId), 0, from);
+                return true;
+              };
               const paintOrdering = () => {
                 listWrap.replaceChildren(...order.map((id: string, pos: number) => {
                   const it = items.find((x: any) => x.id === id) || { text: "" };
-                  const btn = el("button", {
-                    class: "quiz-player-ordering-item quiz-local-ordering-item", type: "button", "data-item-id": id, draggable: "true",
-                    onclick: () => { setOrder([...order.filter((x: string) => x !== id), id]); },
-                    ondragstart: (ev: any) => { ev.dataTransfer?.setData("text/plain", id); draggingOrderId = id; },
-                    ondragover: (ev: any) => { ev.preventDefault(); },
+                  const row: any = el("div", {
+                    class: "quiz-player-ordering-row quiz-player-ordering-item quiz-local-ordering-item",
+                    "data-item-id": id, draggable: "true",
+                    ondragstart: (ev: any) => { ev.dataTransfer?.setData("text/plain", id); if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move"; draggingOrderId = id; row.classList.add("dragging"); },
+                    ondragend: () => { draggingOrderId = ""; row.classList.remove("dragging"); },
+                    ondragover: (ev: any) => { ev.preventDefault(); if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move"; row.classList.add("drop-target"); },
+                    ondragleave: () => row.classList.remove("drop-target"),
                     ondrop: (ev: any) => {
                       ev.preventDefault();
+                      row.classList.remove("drop-target");
                       const from = draggingOrderId || ev.dataTransfer?.getData("text/plain");
                       draggingOrderId = "";
-                      if (!from || from === id) return;
-                      const rest = order.filter((x: string) => x !== from);
-                      rest.splice(rest.indexOf(id), 0, from);
-                      setOrder(rest);
+                      if (moveOrderItem(from, id)) setOrder([...order]);
                     },
                   },
+                    el("span", { class: "quiz-player-ordering-handle", "aria-hidden": "true" }, "☰"),
                     el("span", { class: "quiz-player-ordering-pos" }, `${pos + 1}`),
                     el("span", { class: "quiz-player-ordering-text" }, it.text),
                   );
-                  const up = el("button", { class: "quiz-player-ordering-move quiz-ordering-up", type: "button", title: "Move up", "aria-label": `Move ${it.text} up`, disabled: pos === 0 ? "disabled" : null,
-                    onclick: (ev: any) => { ev.stopPropagation(); if (pos > 0) { const next = [...order]; [next[pos - 1], next[pos]] = [next[pos] as string, next[pos - 1] as string]; setOrder(next); } } }, "↑");
-                  const down = el("button", { class: "quiz-player-ordering-move quiz-ordering-down", type: "button", title: "Move down", "aria-label": `Move ${it.text} down`, disabled: pos === order.length - 1 ? "disabled" : null,
-                    onclick: (ev: any) => { ev.stopPropagation(); if (pos < order.length - 1) { const next = [...order]; [next[pos], next[pos + 1]] = [next[pos + 1] as string, next[pos] as string]; setOrder(next); } } }, "↓");
-                  const row = el("div", { class: "quiz-player-ordering-row", draggable: "true" }, btn, up, down);
                   return row;
                 }));
                 syncLocalSelectionUi();
               };
               paintOrdering();
-              cardBody.append(el("div", { class: "quiz-player-ordering-hint" }, "Put these in the right order — drag or use ↑/↓, then press Enter to submit"), listWrap);
+              cardBody.append(el("div", { class: "quiz-player-ordering-hint" }, "Drag the ☰ handles to put these in the right order, then press Enter to submit"), listWrap);
             }
           } else if (ask === "date") {
             const hostControls = localOnly || !!hostLocalPlayer;
@@ -2363,15 +2368,10 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
                             "data-offset": String(it.offset),
                             "aria-label": `${col.field} ${it.label}`,
                             onclick: () => {
-                              if (localOnly) {
-                                const next = datePickerStep(pickerQ, localDateDraft, it.offset);
-                                if (next !== localDateDraft) { dateValueChanged(next); paintDateWheel(); }
-                              } else {
-                                // Presenter offline control: prev/next steps on that column.
-                                const next = stepColumn(col.field, it.value);
-                                dateValueChanged(next);
-                                paintDateWheel();
-                              }
+                              // Pick this value in this column, keeping every
+                              // other part of the current date.
+                              const next = it.selected ? (localDateDraft ?? "") : datePickerPick(pickerQ, localDateDraft, col.field, it.value);
+                              if (next !== localDateDraft) { dateValueChanged(next); paintDateWheel(); }
                             },
                           }, it.label),
                         ),
@@ -2386,15 +2386,6 @@ export function createQuizPagesFeature(ctx: QuizPagesContext) {
                   readout,
                   el("div", { class: "quiz-player-date-wheel-stage" }, minus, columns, plus),
                 );
-              };
-              const stepColumn = (field: string, value: number) => {
-                // Presenter offline: jump straight to a value in one column.
-                const cur = parseDateAnswer(localDateDraft) || { year: Math.round((datePickerState(pickerQ, null).timeline.min + datePickerState(pickerQ, null).timeline.max) / 2), month: 1, day: 1 };
-                if (field === "century") return datePickerState(pickerQ, `${value}-01-01`).value;
-                if (field === "decade") return datePickerState(pickerQ, `${value}-01-01`).value;
-                if (field === "year") return datePickerState(pickerQ, `${value}-01-01`).value;
-                if (field === "month") return datePickerState(pickerQ, `${cur.year}-${String(value).padStart(2, "0")}-01`).value;
-                return datePickerState(pickerQ, `${cur.year}-${String(cur.month).padStart(2, "0")}-${String(value).padStart(2, "0")}`).value;
               };
               function dateValueChanged(next: string) {
                 setLocalDate(next);
